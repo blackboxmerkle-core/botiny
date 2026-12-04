@@ -172,7 +172,7 @@ export function createApp() {
     if (credit) {
       ({ pay, tos } = await creditPay(credit.wallet, price, request_id));
     } else {
-      const g = await paymentGate(req, res, "bot", "/v1/recommend", req.body, price, "Ranked bot-service recommendations", creditShort);
+      const g = await paymentGate(req, res, "bot", "/v1/recommend", req.body, price, "Ranked agent-service recommendations", creditShort);
       if (!g) return;
       ({ pay, tos } = g);
     }
@@ -186,7 +186,7 @@ export function createApp() {
     } catch (e: any) {
       res.locals.error = String(e?.message ?? e);
       if (e?.insufficientCredit)   // raced to zero: same 402 as an unpaid request
-        return void await paymentGate(req, res, "bot", "/v1/recommend", req.body, price, "Ranked bot-service recommendations", { credits: { balance_atomic: await creditBalance(pool, credit!.wallet), required_atomic: Number(price), topup: "/v1/credits/topup" } }, true);
+        return void await paymentGate(req, res, "bot", "/v1/recommend", req.body, price, "Ranked agent-service recommendations", { credits: { balance_atomic: await creditBalance(pool, credit!.wallet), required_atomic: Number(price), topup: "/v1/credits/topup" } }, true);
       if (e?.code === "23505") return res.status(409).json({ error: "payment already used" });
       console.error("recommend", request_id, e?.stack ?? e);
       return res.status(500).json({ error: "internal_error", message: "internal error", request_id });
@@ -350,7 +350,7 @@ export function createApp() {
       const engine = await pgEngine(pool);
       const { verifySignedRequest } = await import(require("node:url").pathToFileURL(require("node:path").join(__dirname, "..", "..", "click-server", "src", "binding.js")).href);
       const a = await verifySignedRequest({ method: "GET", path: "/v1/bots/me/earnings", headers: req.headers, body: "", cfg: { ...engine.cfg, allowUnsignedBotRequests: false }, verifyMessage: engine.verifyMessage, store: engine.store });
-      if (!a.ok) return res.status(401).json({ error: "wallet_required", message: `Bot wallet required: sign the request (X-Bot-Wallet / X-Bot-Signature / X-Bot-Timestamp) or use a SIWE portal session (${a.error})` });
+      if (!a.ok) return res.status(401).json({ error: "wallet_required", message: `Agent wallet required: sign the request (X-Bot-Wallet / X-Bot-Signature / X-Bot-Timestamp) or use a SIWE portal session (${a.error})` });
       res.json(await earnings(a.wallet));
     } catch (e) { fail(res, e); }
   });

@@ -294,7 +294,7 @@ async function earningsFor(wallets: string[]) {
 async function assertOwnsBot(bot: string, wallets: string[]) {
   if (bot === NONE) return;   // unnamed-bot group: always 200 (zero stats / empty list when the wallet has none)
   const ok = (await q(`SELECT 1 FROM requests r WHERE lower(r.payer) = ANY($1) AND ${botFilter(bot, 2)} LIMIT 1`, bot === NONE ? [wallets] : [wallets, bot])).length;
-  if (!ok) throw err(404, "no such bot for the signed-in wallet(s)");
+  if (!ok) throw err(404, "no such agent for the signed-in wallet(s)");
 }
 function encCursor(t: Date, id: string) { return Buffer.from(`${new Date(t).toISOString()}|${id}`).toString("base64url"); }
 function decCursor(c: unknown) { if (typeof c !== "string" || !c) return null; const [t, id] = Buffer.from(c, "base64url").toString().split("|"); return t && id && !isNaN(+new Date(t)) ? { t, id } : null; }
@@ -478,7 +478,7 @@ export function portalRouter() {
     await assertOwnsBot(bot, W);
     const wallets = (await q(`SELECT DISTINCT lower(r.payer) w FROM requests r WHERE lower(r.payer)=ANY($1) AND ${botFilter(bot, 2)}`, bot === NONE ? [W] : [W, bot])).map(x => x.w);
     const ban: any = await banState(bot === NONE ? null : bot, wallets);
-    if (ban.status !== "banned") throw err(409, "bot is not banned", "not_banned");
+    if (ban.status !== "banned") throw err(409, "agent is not banned", "not_banned");
     try {
       const a = (await q("INSERT INTO bot_appeals(bot_id, ban_id, address, message) VALUES ($1,$2,$3,$4) RETURNING *", [bot, ban.ban_id, s.address, msg]))[0];
       await audit("wallet:" + s.address, "ban_appeal", { appeal_id: a.appeal_id, ban_id: ban.ban_id, bot_id: bot });

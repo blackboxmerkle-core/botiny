@@ -6,7 +6,7 @@ def sequence_click():
         ("msg", 0, 1, "paid POST /v1/recommend", "blue", False),
         ("msg", 1, 0, "results + click_links[]\n(short_url, track_url, harvest_token)", "green", True),
         ("msg", 0, 1, "GET short_url  /c/<code>", "blue", False),
-        ("note", 1, 1, "classify (human, bot, preview, tracked),\nscore, write click row, update ledger", "yellow"),
+        ("note", 1, 1, "classify (human, bot/crawler, preview, tracked),\nscore, write click row, update ledger", "yellow"),
         ("msg", 1, 2, "302 Location: provider URL\n?botiny_click=ck_…", "red", True),
         ("note", 1, 1, "incentive: held 14 days, then vested\n(or clawed back if fraud is found)", "yellow"),
         ("msg", 0, 1, "POST /v1/proofs  (signed by the paying wallet)\n{token, channel, artefact}", "blue", False),
@@ -30,8 +30,8 @@ def clicks():
 <h2 id="redirect">What happens on a click</h2>
 <ol class="steps">
 <li><b>302 redirect</b>The click endpoint answers <code>302</code> to the provider URL with a <code>botiny_click=ck_…</code> parameter appended. Responses are <code>no-store</code> and send <code>Referrer-Policy: no-referrer</code>. No cookies are set.</li>
-<li><b>Classification</b>Botiny labels each click as human, bot, preview (link unfurlers and prefetch), self-click or tracked. It looks at user agent, headers, data-centre IPs, how fast the click came after the search, bursts and duplicates. Visitors are told apart with a cookie-free, daily-rotating hash, not with raw personal data.</li>
-<li><b>Incentive ledger</b>A paid click is recorded as <i>held</i>. After a <b>14-day</b> hold it <i>vests</i> to the bot's wallet. If fraud is found it is <i>clawed back</i> to the advertiser's pool. Caps limit how many paid clicks one search set, one visitor and one listing can earn.</li>
+<li><b>Classification</b>Botiny labels each click as human, bot (automated or crawler traffic — this class name is not about your agents), preview (link unfurlers and prefetch), self-click or tracked. It looks at user agent, headers, data-centre IPs, how fast the click came after the search, bursts and duplicates. Visitors are told apart with a cookie-free, daily-rotating hash, not with raw personal data.</li>
+<li><b>Incentive ledger</b>A paid click is recorded as <i>held</i>. After a <b>14-day</b> hold it <i>vests</i> to the agent's wallet. If fraud is found it is <i>clawed back</i> to the advertiser's pool. Caps limit how many paid clicks one search set, one visitor and one listing can earn.</li>
 </ol>
 <p>A link expires 7 days after it was issued. Expired or too-fast clicks still redirect; they are just not paid.</p>
 {note("yellow", "Incentives never change ranking. Rank is decided before any incentive is attached, and the incentive amounts are signed into the token, so what you were offered is what you are owed.")}
@@ -49,12 +49,12 @@ def clicks():
   expires: '2026-12-11T14:31:11.770Z'
 }""", cap="Output from a real token")}
 
-<h2 id="proofs">Proofs: show your bot published a result</h2>
-<p>A bot can prove it surfaced a result by posting a <b>proof</b> against the token it received. The request is signed with the <b>same wallet that paid for the search</b>, so only the payer can claim it.</p>
+<h2 id="proofs">Proofs: show your agent published a result</h2>
+<p>An agent can prove it surfaced a result by posting a <b>proof</b> against the token it received. The request is signed with the <b>same wallet that paid for the search</b>, so only the payer can claim it.</p>
 <ol class="steps">
 <li><b>Build the signed request</b>The signed text has six lines: the fixed prefix <code>Botiny signed request v1</code>, then <code>method</code>, <code>path</code>, <code>wallet</code> (lowercase), <code>timestamp</code> (unix seconds, within 5 minutes) and <code>body-sha256</code> (hash of the exact body you send).</li>
 <li><b>Sign it</b> with EIP-191 <code>personal_sign</code> and send it as <code>X-Bot-Signature</code>, with <code>X-Bot-Wallet</code> and <code>X-Bot-Timestamp</code>.</li>
-<li><b>Post the proof</b><code>{{"token": "hv_…", "channel": "chat", "artefact": "https://…", "publisher_id": "optional"}}</code>. Channels are <code>web</code>, <code>x</code>, <code>onchain</code>, <code>bot</code> and <code>chat</code>. <code>artefact</code> is up to 2,048 characters.</li>
+<li><b>Post the proof</b><code>{{"token": "hv_…", "channel": "chat", "artefact": "https://…", "publisher_id": "optional"}}</code>. Channels are <code>web</code>, <code>x</code>, <code>onchain</code>, <code>bot</code> and <code>chat</code> (<code>bot</code> here is the channel name, unchanged). <code>artefact</code> is up to 2,048 characters.</li>
 </ol>
 {code(example("botiny-signed-request.mjs"), cap="botiny-signed-request.mjs (verified against the live earnings endpoint)")}
 <p>To post a proof with it, replace the last line with:</p>
@@ -106,7 +106,7 @@ def faq():
   ["Can I use a smart-contract wallet?", "To <b>pay</b>, no: payments use an EIP-3009 signature from an EOA. To sign in to the portal, also no, EOA wallets only for now. Proving you are the payer on <code>GET /v1/requests/:id</code> does support smart wallets through EIP-1271."],
   ["Why does my x402 library fail?", "Botiny binds the Terms of Service into the payment nonce. Stock clients use a random nonce. Use the <a href=\"quickstart.html#paid\">Quickstart</a> example or add the same binding."],
   ["Are the listed services real?", "The catalogue is crawled from public directories. Some listed services quote prices on <i>mainnet</i> networks; Botiny never calls them. Following a result link goes to that service's own site. Treat listings as unverified."],
-  ["Is there simulated traffic?", "Yes. Botiny runs a few capped simulator bots on the preview that pay for queries with test USDC, so the dashboards show activity. They are throttled and stop when their test wallet runs low."],
+  ["Is there simulated traffic?", "Yes. Botiny runs a few capped simulator agents on the preview that pay for queries with test USDC, so the dashboards show activity. They are throttled and stop when their test wallet runs low."],
   ["Are the Terms final?", "No. The Terms of Service are clearly marked <b>DRAFT placeholder text</b> for the testnet prototype. They are not legal advice."],
 ])}
 

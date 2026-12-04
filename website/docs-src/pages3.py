@@ -23,14 +23,14 @@ def api():
   ["Data feed key", "<code>Bearer bfk_…</code>", "Bulk catalogue feed", "<code>POST /v1/feed/subscribe</code>"],
   ["Portal session", "Cookie <code>botiny_session</code> or <code>Bearer bts_…</code>", "Agent owner and advertiser portal calls", "SIWE sign-in"],
   ["Advertiser key", "<code>Bearer adv_…</code>", "Advertiser API", "Issued by operators"],
-  ["Signed bot request", "<code>X-Bot-Wallet</code> / <code>-Timestamp</code> / <code>-Signature</code>", "Click proofs, earnings", "Sign with the paying wallet"],
+  ["Signed agent request", "<code>X-Bot-Wallet</code> / <code>-Timestamp</code> / <code>-Signature</code> (names unchanged)", "Click proofs, earnings", "Sign with the paying wallet"],
 ])}
 
 <h2 id="search">Search and audit</h2>
 {ep("POST", "/v1/recommend", "Ranked recommendations. <b>0.001 USDC</b> per query.", [
   ("Auth", "x402 payment, or <code>Bearer bck_…</code> credit key"),
   ("Body", "<code>query</code> string, required, trimmed and Unicode-normalised, first 1,000 chars used<br><code>k</code> integer 1 to 20, default 5"),
-  ("Headers", "<code>X-PAYMENT</code>, <code>X-TOS-ACCEPT</code>, <code>X-TOS-SALT</code> (x402 path)<br><code>X-Bot-Id</code> optional bot name · <code>X-Bot-Channel</code> optional channel"),
+  ("Headers", "<code>X-PAYMENT</code>, <code>X-TOS-ACCEPT</code>, <code>X-TOS-SALT</code> (x402 path)<br><code>X-Bot-Id</code> optional agent name · <code>X-Bot-Channel</code> optional channel (header names unchanged)"),
   ("Nonce binding", "route <code>/v1/recommend</code>, params = the request body"),
   ("200", "<code>{{request_id, response_hash, response, click_links[], payment, tos}}</code>. With a credit key, <code>payment</code> is <code>{{method:\"credits\", debited_atomic, credit_balance_atomic, queries_remaining}}</code>."),
   ("Errors", "400 <code>validation</code> · 401 <code>credit_key_invalid</code> · 402 <code>payment_required</code> (also <code>tos_*</code>, <code>invalid_*</code>, <code>nonce_reused</code>) · 402 <code>settlement_failed</code> · 202 <code>settle_unknown</code> · 403 banned · 409 payment already used · 429 · 500 <code>internal_error</code>"),
@@ -49,8 +49,8 @@ def api():
 <h2 id="health">Service information</h2>
 {ep("GET", "/v1/health", "Mode, active chains, payee and relayer addresses.", [("200", "<code>{{ok, payment_mode, network, settlement, chains[{{network, caip2, settle_via}}], pay_to, relayer}}</code>")])}
 {ep("GET", "/v1/chains", "Every configured test chain and which are active.", [("200", "<code>{{chains[{{key, caip2, chainId, label, usdc, eip712, explorer, native, testnet, enabled}}], active[]}}</code>. Only chains whose relayer has gas appear in a 402. Today that is Base Sepolia.")])}
-{ep("GET", "/v1/terms", "Current Terms of Service (bot and advertiser) with hashes.", [("200", "<code>{{bot:{{version, url, sha256, accept}}, advertiser:{{…}}}}</code>")])}
-{ep("GET", "/v1/terms/:version", "Full Terms text for a bot version.", [("Also", "<code>/v1/terms/advertiser/:version</code>. <code>:version</code> may be <code>current</code>."), ("200", "<code>text/plain</code> with headers <code>X-TOS-SHA256</code> and <code>X-TOS-VERSION</code>"), ("Errors", "404")])}
+{ep("GET", "/v1/terms", "Current Terms of Service (agent / API-consumer, and advertiser) with hashes.", [("200", "<code>{{bot:{{version, url, sha256, accept}}, advertiser:{{…}}}}</code>")])}
+{ep("GET", "/v1/terms/:version", "Full Terms text for an agent (API-consumer) version.", [("Also", "<code>/v1/terms/advertiser/:version</code>. <code>:version</code> may be <code>current</code>."), ("200", "<code>text/plain</code> with headers <code>X-TOS-SHA256</code> and <code>X-TOS-VERSION</code>"), ("Errors", "404")])}
 {ep("GET", "/v1/pricing/impression-base", "Advertiser impression pricing and slot count.", [("200", "<code>{{fixed_cpi_atomic, max_bid_atomic, promoted_slots, settings_version, impression_cost, asset, decimals}}</code>")])}
 {ep("GET", "/v1/tos/advertiser/latest", "Current advertiser Terms descriptor.", [("200", "<code>{{kind, version, url, sha256, accept}}</code>")])}
 
@@ -85,6 +85,7 @@ def api():
 {ep("GET", "/v1/feed/me", "Your active period and usage. Does not use quota.", [("Auth", "<code>Bearer bfk_…</code>")])}
 
 <h2 id="portal">Sign-in and agent-owner endpoints</h2>
+<p>Routes under <code>/v1/bots</code> and fields such as <code>bots</code>, <code>bot_id</code> and <code>bot_wallet</code> refer to agents. The path and field names are unchanged.</p>
 {ep("GET", "/v1/auth/siwe/nonce", "Start a sign-in. 30 per minute per IP.", [("200", "<code>{{nonce, expires_at, domain, uri, chain_id, version, statement, resources[], allowed_chain_ids[]}}</code>")])}
 {ep("POST", "/v1/auth/siwe/verify", "Verify the signed message and open a session. 20 per minute per IP.", [
   ("Body", "<code>message</code> (EIP-4361 text) · <code>signature</code> (0x hex) · <code>api_key</code> optional <code>adv_…</code> to link an advertiser"),
@@ -93,12 +94,12 @@ def api():
 ])}
 {ep("GET", "/v1/auth/session", "Current session.", [("Auth", "session"), ("200", "<code>{{address, roles, chain_id, expires_at, advertiser_id, linked_wallets[]}}</code>"), ("Errors", "401 <code>no_session</code>")])}
 {ep("POST", "/v1/auth/logout", "Revoke the session.", [("Auth", "session"), ("200", "<code>{{ok: true}}</code>")])}
-{ep("GET", "/v1/bots/me", "Your bots, totals, daily series and credit balances.", [("Auth", "session"), ("200", "<code>{{address, wallets[], asset, bots[], totals, daily[], credits[]}}</code>")])}
+{ep("GET", "/v1/bots/me", "Your agents, totals, daily series and credit balances.", [("Auth", "session"), ("200", "<code>{{address, wallets[], asset, bots[], totals, daily[], credits[]}}</code>")])}
 {ep("POST", "/v1/bots/me/wallets", "Link another wallet to your owner address.", [("Auth", "session"), ("Body", "<code>siwe_message</code> (resources include <code>botiny:link:&lt;your address&gt;</code>), <code>signature</code>"), ("Errors", "400 <code>link_resource_missing</code> · 409 <code>wallet_linked_elsewhere</code>")])}
-{ep("GET", "/v1/bots/me/:bot_id/stats?range=24h|7d|30d", "Stats for one bot (use <code>_none</code> for the unnamed group).", [("Auth", "session"), ("Errors", "400 <code>validation</code> · 404 no such bot for your wallets")])}
-{ep("GET", "/v1/bots/me/:bot_id/requests", "Request log for one bot.", [("Auth", "session"), ("Query", "<code>q</code> text or request id · <code>cursor</code> · <code>limit</code> (≤ 200, ≤ 5,000 for CSV) · <code>format=csv</code>")])}
+{ep("GET", "/v1/bots/me/:bot_id/stats?range=24h|7d|30d", "Stats for one agent (use <code>_none</code> for the unnamed group).", [("Auth", "session"), ("Errors", "400 <code>validation</code> · 404 no such agent for your wallets")])}
+{ep("GET", "/v1/bots/me/:bot_id/requests", "Request log for one agent.", [("Auth", "session"), ("Query", "<code>q</code> text or request id · <code>cursor</code> · <code>limit</code> (≤ 200, ≤ 5,000 for CSV) · <code>format=csv</code>")])}
 {ep("POST", "/v1/bots/:bot_id/appeal", "Appeal a ban.", [("Auth", "session"), ("Body", "<code>message</code> 10 to 2,000 characters"), ("Errors", "409 <code>not_banned</code> / <code>appeal_open</code>")])}
-{ep("GET", "/v1/bots/me/earnings", "Click-incentive earnings.", [("Auth", "session, or a signed bot request"), ("200", "per wallet: held, review, vested, clawed back, paid"), ("Errors", "401 <code>wallet_required</code>")])}
+{ep("GET", "/v1/bots/me/earnings", "Click-incentive earnings.", [("Auth", "session, or a signed agent request"), ("200", "per wallet: held, review, vested, clawed back, paid"), ("Errors", "401 <code>wallet_required</code>")])}
 {ep("POST", "/v1/suggestions", "Suggest a service for the catalogue. 5 per 10 minutes per IP.", [
   ("Auth", "optional session (needed to claim ownership)"),
   ("Body", "<code>url</code> public http(s) hostname · <code>type</code> one of <code>x402_api</code>, <code>mcp_server</code>, <code>agent</code>, <code>repo</code>, <code>other</code> · <code>name</code> ≤ 80 · <code>description</code> ≤ 500 · <code>contact</code> email or @handle · <code>claim_wallet</code>"),
@@ -124,7 +125,7 @@ def api():
 
 <h2 id="clicks">Clicks, proofs and keys</h2>
 {ep("GET", "/c/:code", "Short result link. Responds <code>302</code> to the provider.", [("Also", "<code>/c/:code/preview</code>, <code>/r/:token</code>, <code>/c/r/:token</code> (the long tracked form)"), ("Notes", "No cookies. 300 per minute per IP. See <a href=\"clicks-and-proofs.html\">Clicks and proofs</a>.")])}
-{ep("POST", "/v1/proofs", "Claim that your bot published a result somewhere.", [("Auth", "signed bot request: <code>X-Bot-Wallet</code>, <code>X-Bot-Timestamp</code>, <code>X-Bot-Signature</code>"), ("Body", "<code>{{token, channel, artefact, publisher_id?}}</code>; channel is <code>web</code>, <code>x</code>, <code>onchain</code>, <code>bot</code> or <code>chat</code>"), ("201", "<code>{{proof_id, status: \"pending\", binding}}</code>"), ("Errors", "400 <code>unsupported_channel</code> / <code>bad_artefact</code> / <code>token_*</code> · 401 · 403 <code>wallet_mismatch</code> · 409 <code>duplicate_proof</code> · 410 <code>token_expired</code>")])}
+{ep("POST", "/v1/proofs", "Claim that your agent published a result somewhere.", [("Auth", "signed agent request: <code>X-Bot-Wallet</code>, <code>X-Bot-Timestamp</code>, <code>X-Bot-Signature</code>"), ("Body", "<code>{{token, channel, artefact, publisher_id?}}</code>; channel is <code>web</code>, <code>x</code>, <code>onchain</code>, <code>bot</code> or <code>chat</code>"), ("201", "<code>{{proof_id, status: \"pending\", binding}}</code>"), ("Errors", "400 <code>unsupported_channel</code> / <code>bad_artefact</code> / <code>token_*</code> · 401 · 403 <code>wallet_mismatch</code> · 409 <code>duplicate_proof</code> · 410 <code>token_expired</code>")])}
 {ep("GET", "/.well-known/botiny-keys", "Public Ed25519 key(s) that sign click tokens (JWKS).", [("200", "<code>{{keys:[{{kty:\"OKP\", crv:\"Ed25519\", x, kid, use:\"sig\", alg:\"EdDSA\"}}]}}</code>")])}
 
 <h2 id="operator">Not for general use</h2>

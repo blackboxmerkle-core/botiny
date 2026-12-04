@@ -32,7 +32,7 @@ export async function accepts(resource: string, amount: bigint, description: str
   return list.map(x => acceptFor(x.chain, x.settle_via, resource, amount, description, tos, pay_to));
 }
 /** Back-compat helper (single Base Sepolia entry). */
-export function requirements(resource: string, amount: bigint = PRICE_ATOMIC, description = "Ranked bot-service recommendations") {
+export function requirements(resource: string, amount: bigint = PRICE_ATOMIC, description = "Ranked agent-service recommendations") {
   return acceptFor(configuredChains().find(c => c.key === "base-sepolia") ?? configuredChains()[0], MODE === "mock" ? "mock" : "self", resource, amount, description);
 }
 

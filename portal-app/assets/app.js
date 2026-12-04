@@ -22,7 +22,7 @@ const dstate = s => `<span class="muted" style="font-size:11px">delivery</span> 
 const pstat = p => p ? `<span class="muted" style="font-size:11px">pacing</span> ${st(p.status)}` : '<span class="muted" style="font-size:11px">pacing — no offer</span>';
 const st = s => `<span class="st s-${ST[s] || 'grey'}">${esc(ST_LABEL[s] || String(s).replaceAll('_', ' '))}</span>`;
 const kpi = (l, v, d, k) => `<div class="card kpi k${k}"><div class="l">${l}</div><div class="v">${v}</div><div class="d">${d}</div></div>`;
-const botLabel = b => b.bot_id ?? 'Unnamed bot';
+const botLabel = b => b.bot_id ?? 'Unnamed agent';
 const botPath = b => b.path_id ?? b.bot_id ?? '_none';
 
 // API errors are {error: <code>, message}
@@ -159,18 +159,18 @@ PAGES.signin = async () => {
 };
 
 PAGES.overview = async m => {
-  m.innerHTML = header('Overview', 'Last 30 days across your bots and campaigns.', '<a class="btn ghost" href="suggest.html">Suggest data</a><a class="btn" href="topup.html">Top up</a>') + loading();
+  m.innerHTML = header('Overview', 'Last 30 days across your agents and campaigns.', '<a class="btn ghost" href="suggest.html">Suggest data</a><a class="btn" href="topup.html">Top up</a>') + loading();
   if (!needSession(m)) return m.querySelector('[aria-busy]')?.remove();
   const [bots, earn, camps, sugg] = await Promise.allSettled([api('/v1/bots/me'), api('/v1/bots/me/earnings'), isAdv() ? api('/v1/advertisers/me/campaigns') : Promise.resolve(null), api('/v1/suggestions?state=needs_review&limit=5')]);
   m.querySelector('[aria-busy]').remove();
   const B = bots.value, C = camps.value, T = B?.totals || {};
   const vest = sumEarn(earn.value);
-  m.innerHTML += `<div class="grid g4">${kpi('Queries (30d)', num(T.queries_30d), `${B?.bots?.length ?? 0} bots · paid per query`, 1)}${kpi('Bot spend (30d)', usdc(T.spend_30d_atomic), 'paid queries', 2)}${kpi('Incentive earnings', vest ? usdc(vest.held + vest.review + vest.vested + vest.paid) : usdc(T.incentives_earned_atomic), vest ? `review ${usdc(vest.review)} · held ${usdc(vest.held)} · vested ${usdc(vest.vested)}` : 'per wallet', 3)}${kpi('Advertiser balance', C ? usdc(C.kpis.balance_atomic, 2) : '—', C ? `shared · ${C.campaigns.length} campaigns` : 'not an advertiser', 4)}</div>`;
-  for (const [n, r] of [['bots', bots], ['earnings', earn], ['campaigns', camps], ['suggestions', sugg]]) if (r.status === 'rejected') m.innerHTML += `<div class="mt">${errorBox(Object.assign(r.reason, { message: n + ': ' + r.reason.message }))}</div>`;
+  m.innerHTML += `<div class="grid g4">${kpi('Queries (30d)', num(T.queries_30d), `${B?.bots?.length ?? 0} agents · paid per query`, 1)}${kpi('Agent spend (30d)', usdc(T.spend_30d_atomic), 'paid queries', 2)}${kpi('Incentive earnings', vest ? usdc(vest.held + vest.review + vest.vested + vest.paid) : usdc(T.incentives_earned_atomic), vest ? `review ${usdc(vest.review)} · held ${usdc(vest.held)} · vested ${usdc(vest.vested)}` : 'per wallet', 3)}${kpi('Advertiser balance', C ? usdc(C.kpis.balance_atomic, 2) : '—', C ? `shared · ${C.campaigns.length} campaigns` : 'not an advertiser', 4)}</div>`;
+  for (const [n, r] of [['agents', bots], ['earnings', earn], ['campaigns', camps], ['suggestions', sugg]]) if (r.status === 'rejected') m.innerHTML += `<div class="mt">${errorBox(Object.assign(r.reason, { message: n + ': ' + r.reason.message }))}</div>`;
   const d = B?.daily || [];
-  m.innerHTML += `<div class="grid g21 mt"><div class="card"><div class="row sp"><h2>Queries per day</h2><div class="legend"><span><i style="background:var(--blue)"></i>paid queries</span></div></div>${d.length ? chart([d.map(x => x.queries ?? 0)], ['#2F6BFF'], d.map(x => String(x.day).slice(5, 10))) : '<p class="muted">No queries yet. Point your bot at the Botiny search endpoint and pay with this wallet.</p>'}</div>
+  m.innerHTML += `<div class="grid g21 mt"><div class="card"><div class="row sp"><h2>Queries per day</h2><div class="legend"><span><i style="background:var(--blue)"></i>paid queries</span></div></div>${d.length ? chart([d.map(x => x.queries ?? 0)], ['#2F6BFF'], d.map(x => String(x.day).slice(5, 10))) : '<p class="muted">No queries yet. Point your agent at the Botiny search endpoint and pay with this wallet.</p>'}</div>
   <div class="card"><h2>Needs attention</h2>${attention(B, C, sugg.value)}</div></div>`;
-  m.innerHTML += `<div class="grid g2 mt"><div class="card"><div class="row sp"><h2>My bots</h2><a class="btn ghost sm" href="bots.html">All bots</a></div>${B?.bots?.length ? `<table><tr><th>Bot</th><th>Queries</th><th>Spend</th><th>Status</th></tr>${B.bots.slice(0, 5).map(b => `<tr><td class="m"><a href="bot-detail.html?bot=${encodeURIComponent(botPath(b))}">${esc(botLabel(b))}</a></td><td>${num(b.queries_30d)}</td><td>${usdc(b.spend_30d_atomic, 3)}</td><td>${st(b.ban.status)}</td></tr>`).join('')}</table>` : '<p class="muted">No bots seen for this wallet yet.</p>'}</div>
+  m.innerHTML += `<div class="grid g2 mt"><div class="card"><div class="row sp"><h2>My agents</h2><a class="btn ghost sm" href="bots.html">All agents</a></div>${B?.bots?.length ? `<table><tr><th>Agent</th><th>Queries</th><th>Spend</th><th>Status</th></tr>${B.bots.slice(0, 5).map(b => `<tr><td class="m"><a href="bot-detail.html?bot=${encodeURIComponent(botPath(b))}">${esc(botLabel(b))}</a></td><td>${num(b.queries_30d)}</td><td>${usdc(b.spend_30d_atomic, 3)}</td><td>${st(b.ban.status)}</td></tr>`).join('')}</table>` : '<p class="muted">No agents seen for this wallet yet.</p>'}</div>
   <div class="card"><div class="row sp"><h2>Campaigns</h2><a class="btn ghost sm" href="campaigns.html">All campaigns</a></div>${C?.campaigns?.length ? `<table><tr><th>Campaign</th><th>Delivery state</th><th>Pacing status</th><th>Budget used</th></tr>${C.campaigns.slice(0, 5).map(c => `<tr><td><a href="campaign-detail.html?lid=${encodeURIComponent(c.listing_id)}"><b>${esc(c.name)}</b></a></td><td>${st(c.state)}</td><td>${c.pacing ? st(c.pacing.status) : '<span class="muted">no offer</span>'}</td><td style="width:140px"><div class="bar"><i style="width:${c.consumed_pct ?? 0}%"></i></div></td></tr>`).join('')}</table>` : `<p class="muted">${C ? 'No campaigns yet.' : 'Link an advertiser to run campaigns.'}</p>`}</div></div>`;
 };
 // Earnings item (exact): {bot_wallet, held, review, vested, clawed_back, paid}; review = click-server review ('pending'), held = 14-day holdback ('vesting').
@@ -199,7 +199,7 @@ const SUGG_COPY = {
 };
 PAGES.suggest = async m => {
   const form = m.querySelector('form'); const list = form.nextElementSibling;
-  m.querySelector('.top').outerHTML = header('Suggest data', 'Point Botiny at something bots should find. Suggestions are reviewed by an admin before anything is crawled. Inclusion is never paid.');
+  m.querySelector('.top').outerHTML = header('Suggest data', 'Point Botiny at something agents should find. Suggestions are reviewed by an admin before anything is crawled. Inclusion is never paid.');
   form.innerHTML = `<h2>New suggestion</h2><div class="field"><label>URL</label><input name="url" required placeholder="https://… website, repo or endpoint"><div class="hint">Public http(s) host only. No IPs, credentials or internal TLDs.</div></div>
   <div class="field"><label>Type</label><select name="type"><option value="x402_api">x402 API</option><option value="mcp_server">MCP server</option><option value="agent">agent</option><option value="repo">repo</option><option value="other">other</option></select></div>
   <div class="field"><label>Name</label><input name="name" maxlength="80" required></div><div class="field"><label>Description</label><textarea name="description" maxlength="500"></textarea></div>
@@ -226,26 +226,26 @@ PAGES.suggest = async m => {
 };
 
 PAGES.bots = async m => {
-  m.innerHTML = header('My bots', 'A bot is a distinct X-Bot-Id among requests paid by your wallet(s). Requests without a bot id are grouped as “Unnamed bot”.') + loading();
+  m.innerHTML = header('My agents', 'An agent is a distinct X-Bot-Id among requests paid by your wallet(s). The header name is unchanged. Requests without an X-Bot-Id are grouped as “Unnamed agent”.') + loading();
   if (!needSession(m)) return m.querySelector('[aria-busy]').remove();
   try {
     const r = await api('/v1/bots/me'); m.querySelector('[aria-busy]').remove();
-    if (!r.bots.length) { m.innerHTML += empty('No bots yet', `No requests paid by ${esc(r.wallets.map(short).join(', '))} so far.`, '<a class="btn ghost" href="../docs/quickstart.html">Read the docs</a>'); return; }
-    m.innerHTML += `<div class="card"><div class="tw"><table><tr><th>Bot</th><th>Paying wallets</th><th>Chains</th><th>Queries 30d</th><th>Spend 30d</th><th>Incentives</th><th>Last seen</th><th>Ban status</th><th></th></tr>${r.bots.map(b => `<tr><td class="m"><b>${esc(botLabel(b))}</b>${b.bot_id ? '' : '<div class="muted">no X-Bot-Id</div>'}</td><td class="m">${b.paying_wallets.map(short).join('<br>')}</td><td>${esc(b.chains.join(', '))}</td><td>${num(b.queries_30d)}</td><td>${usdc(b.spend_30d_atomic, 3)}</td><td>${usdc(b.incentives_earned_atomic, 3)}</td><td class="m muted">${when(b.last_seen)}</td><td>${st(b.ban.status)}${b.ban.status === 'banned' ? `<div class="muted" style="font-size:12px">${esc(b.ban.reason || b.ban.kind)}${b.ban.appeal ? ' · appeal ' + esc(b.ban.appeal.status || 'open') : ` · <a href="#" data-appeal="${esc(botPath(b))}" style="color:var(--blue)">appeal</a>`}</div>` : ''}</td><td><a class="btn ghost sm" href="bot-detail.html?bot=${encodeURIComponent(botPath(b))}">Open</a></td></tr>`).join('')}</table></div></div>
+    if (!r.bots.length) { m.innerHTML += empty('No agents yet', `No requests paid by ${esc(r.wallets.map(short).join(', '))} so far.`, '<a class="btn ghost" href="../docs/quickstart.html">Read the docs</a>'); return; }
+    m.innerHTML += `<div class="card"><div class="tw"><table><tr><th>Agent</th><th>Paying wallets</th><th>Chains</th><th>Queries 30d</th><th>Spend 30d</th><th>Incentives</th><th>Last seen</th><th>Ban status</th><th></th></tr>${r.bots.map(b => `<tr><td class="m"><b>${esc(botLabel(b))}</b>${b.bot_id ? '' : '<div class="muted">no X-Bot-Id</div>'}</td><td class="m">${b.paying_wallets.map(short).join('<br>')}</td><td>${esc(b.chains.join(', '))}</td><td>${num(b.queries_30d)}</td><td>${usdc(b.spend_30d_atomic, 3)}</td><td>${usdc(b.incentives_earned_atomic, 3)}</td><td class="m muted">${when(b.last_seen)}</td><td>${st(b.ban.status)}${b.ban.status === 'banned' ? `<div class="muted" style="font-size:12px">${esc(b.ban.reason || b.ban.kind)}${b.ban.appeal ? ' · appeal ' + esc(b.ban.appeal.status || 'open') : ` · <a href="#" data-appeal="${esc(botPath(b))}" style="color:var(--blue)">appeal</a>`}</div>` : ''}</td><td><a class="btn ghost sm" href="bot-detail.html?bot=${encodeURIComponent(botPath(b))}">Open</a></td></tr>`).join('')}</table></div></div>
     <div class="note blue mt"><b>Wallets:</b> ${esc(r.wallets.join(', '))}. Linking another wallet needs a fresh SIWE signed by that wallet (resource botiny:link:${esc(r.address)}).</div>`;
     m.querySelectorAll('[data-appeal]').forEach(a => a.onclick = async ev => { ev.preventDefault(); const msg = prompt('Appeal message (10–2000 chars)'); if (!msg) return; try { await api(`/v1/bots/${encodeURIComponent(a.dataset.appeal)}/appeal`, { method: 'POST', body: { message: msg } }); a.outerHTML = 'appeal open'; } catch (e) { alert(e.message + (e.code ? ` (${e.code})` : '')); } });
   } catch (e) { m.querySelector('[aria-busy]')?.remove(); m.innerHTML += errorBox(e); }
 };
 
 PAGES['bot-detail'] = async m => {
-  const id = qs.get('bot') || '_none'; const label = id === '_none' ? 'Unnamed bot' : id; const range = qs.get('range') || '30d';
-  m.innerHTML = header(esc(label), id === '_none' ? 'Requests sent without an X-Bot-Id header.' : 'Bot detail', `<a class="btn ghost" id="csv" href="#">Download request log (CSV)</a>`, `<div class="crumb"><a href="bots.html">My bots</a> / ${esc(label)}</div>`) + loading();
+  const id = qs.get('bot') || '_none'; const label = id === '_none' ? 'Unnamed agent' : id; const range = qs.get('range') || '30d';
+  m.innerHTML = header(esc(label), id === '_none' ? 'Requests sent without an X-Bot-Id header.' : 'Agent detail', `<a class="btn ghost" id="csv" href="#">Download request log (CSV)</a>`, `<div class="crumb"><a href="bots.html">My agents</a> / ${esc(label)}</div>`) + loading();
   if (!needSession(m)) return m.querySelector('[aria-busy]').remove();
   const P = encodeURIComponent(id);
   try {
     const [s, rq] = await Promise.all([api(`/v1/bots/me/${P}/stats?range=${range}`), api(`/v1/bots/me/${P}/requests?limit=25`)]);
     m.querySelector('[aria-busy]').remove();
-    if (id === '_none' && !s.queries && !rq.requests.length) { m.innerHTML += empty('No unnamed-bot requests', 'None of your wallets has sent requests without an X-Bot-Id header. Requests that carry a bot id appear under their own bot.', '<a class="btn ghost" href="bots.html">All bots</a>'); return; }
+    if (id === '_none' && !s.queries && !rq.requests.length) { m.innerHTML += empty('No unnamed-agent requests', 'None of your wallets has sent requests without an X-Bot-Id header. Requests that carry an X-Bot-Id appear under their own agent.', '<a class="btn ghost" href="bots.html">All agents</a>'); return; }
     const E = s.earnings?.totals || {}, mix = s.results_mix || {}, mt = (mix.organic + mix.promoted + mix.incentive) || 1;
     m.innerHTML += `${s.ban?.status === 'banned' || s.earnings?.frozen ? '<div class="note red mb"><b>Banned:</b> earnings are frozen. ' + esc(s.ban?.reason || '') + '</div>' : ''}<div class="grid g4">${kpi(`Queries (${range})`, num(s.queries), 'paid per query', 1)}${kpi('Spend', usdc(s.series.reduce((a, x) => a + Number(x.spend_atomic), 0), 3), s.chains.map(c => c.network).join(' · ') || '—', 2)}${kpi('Clicks · CTR', `${num(s.clicks.total)} · ${pct(s.clicks.ctr_pct)}`, `${num(s.clicks.links)} result links`, 3)}${kpi('Earnings (per wallet)', usdc(E.vested, 3), `pending ${usdc(E.pending, 3)} · vesting ${usdc(E.vesting, 3)}`, 4)}</div>
     <div class="grid g21 mt"><div class="card"><div class="row sp"><h2>Queries over time</h2><div class="tabs" style="margin:0;border:0">${['30d', '7d', '24h'].map(r => `<a class="${r === range ? 'on' : ''}" href="?bot=${P}&range=${r}">${r}</a>`).join('')}</div></div>${chart([s.series.map(x => x.queries)], ['#2F6BFF'], s.series.map(x => String(x.t).slice(5, s.bucket === 'hour' ? 13 : 10)))}</div>
@@ -262,7 +262,7 @@ PAGES['bot-detail'] = async m => {
     $('#qf').onsubmit = async ev => { ev.preventDefault(); q = new FormData(ev.target).get('q'); $('#log').innerHTML = loading(); try { const r = await api(`/v1/bots/me/${P}/requests?limit=25&q=${encodeURIComponent(q)}`); $('#log').innerHTML = table(r.requests); cursor = r.next_cursor; $('#more').style.display = cursor ? '' : 'none'; } catch (e) { $('#log').innerHTML = errorBox(e, false); } };
     m.addEventListener('click', async ev => { const b = ev.target.closest('[data-rp]'); if (!b) return; const o = b.nextElementSibling; o.innerHTML = '<span class="muted">replaying…</span>'; try { const r = await api(`/v1/requests/${encodeURIComponent(b.dataset.rp)}/replay`); o.innerHTML = `<span class="mono">logged&nbsp;&nbsp; ${short(r.logged_hash)}<br>replayed ${short(r.replayed_hash)}</span><br><b style="color:${r.match ? '#14804f' : '#d22b1c'}">${r.match ? '✓ MATCH' : '✗ MISMATCH'}</b>`; } catch (e) { o.innerHTML = `<span style="color:#d22b1c">error: ${esc(e.message)}</span>`; } });
     $('#csv').onclick = async ev => { ev.preventDefault(); const r = await api(`/v1/bots/me/${P}/requests?format=csv&limit=5000`, { raw: true }); if (!r.ok) return alert('CSV export failed: HTTP ' + r.status); download(await r.blob(), `botiny-${id}-requests.csv`); };
-  } catch (e) { m.querySelector('[aria-busy]')?.remove(); m.innerHTML += e.code === 'not_found' ? empty(id === '_none' ? 'No unnamed-bot requests' : 'Bot not found', id === '_none' ? 'None of your wallets has sent requests without an X-Bot-Id header.' : 'This bot id has no requests paid by your wallet(s).', '<a class="btn ghost" href="bots.html">All bots</a>') : errorBox(e); }
+  } catch (e) { m.querySelector('[aria-busy]')?.remove(); m.innerHTML += e.code === 'not_found' ? empty(id === '_none' ? 'No unnamed-agent requests' : 'Agent not found', id === '_none' ? 'None of your wallets has sent requests without an X-Bot-Id header.' : 'This agent id has no requests paid by your wallet(s).', '<a class="btn ghost" href="bots.html">All agents</a>') : errorBox(e); }
 };
 function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 

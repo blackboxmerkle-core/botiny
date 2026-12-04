@@ -14,8 +14,8 @@ import { rateLimit } from "./portal";
 export const MCP_PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 export const MCP_TOOLS = [
   { name: "botiny_search", title: "Search Botiny",
-    description: "Ranked bot-service recommendations (x402 APIs, MCP servers, agents). Debits one query from your prepaid credit balance; results labelled Sponsored are paid placements. Returns request_id + response_hash (verifiable via GET /v1/requests/{id}/replay).",
-    inputSchema: { type: "object", properties: { query: { type: "string", description: "what the bot needs" }, k: { type: "integer", minimum: 1, maximum: 20, default: 5 } }, required: ["query"], additionalProperties: false } },
+    description: "Ranked agent-service recommendations (x402 APIs, MCP servers, agents). Debits one query from your prepaid credit balance; results labelled Sponsored are paid placements. Returns request_id + response_hash (verifiable via GET /v1/requests/{id}/replay).",
+    inputSchema: { type: "object", properties: { query: { type: "string", description: "what the agent needs" }, k: { type: "integer", minimum: 1, maximum: 20, default: 5 } }, required: ["query"], additionalProperties: false } },
   { name: "botiny_listing", title: "Listing details", description: "Full details of one catalogue listing by listing_id (no credit debit).",
     inputSchema: { type: "object", properties: { listing_id: { type: "string" } }, required: ["listing_id"], additionalProperties: false } },
   { name: "botiny_credit_balance", title: "Credit balance", description: "Your prepaid search-credit balance, queries remaining and recent usage (no credit debit).",

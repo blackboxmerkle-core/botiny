@@ -5,7 +5,7 @@ def arch_svg():
     """Architecture with a wide corridor and straight or elbow arrows so labels never sit on a line."""
     o = []
     # callers
-    o.append(box(20, 50, 190, 70, "Agent (your bot)", "x402 client, pays per query", BLUE))
+    o.append(box(20, 50, 190, 70, "Agent (your code)", "x402 client, pays per query", BLUE))
     o.append(box(20, 150, 190, 70, "MCP client", "any MCP host, prepaid key", BLUE))
     o.append(box(20, 250, 190, 70, "Agent owner / advertiser", "browser + SIWE wallet", GREEN))
     o.append(box(20, 350, 190, 70, "You, reading these docs", "static pages over HTTPS", MUTE))
@@ -21,7 +21,7 @@ def arch_svg():
     # so each right-hand arrow can run straight across the corridor.
     items = [("x402 gate + facilitator", "402 challenge, EIP-3009 verify, ToS-bound nonce", BLUE),
              ("Ranker  promo-v4", "pgvector search, sponsored slots, response hash", BLUE),
-             ("Portal API", "SIWE sessions, bots, campaigns, suggestions", GREEN),
+             ("Portal API", "SIWE sessions, agents, campaigns, suggestions", GREEN),
              ("MCP, credits, data feed", "bck_ and bfk_ keys, bulk catalogue", GREEN),
              ("Click server", "/c  /r  /v1/proofs, Ed25519-signed tokens", RED),
              ("Relayer wallet", "submits transferWithAuthorization, pays gas", "#B38600")]
@@ -54,7 +54,7 @@ def index():
 <p>Three kinds of people use it:</p>
 <div class="cards">
 <a class="card c1" href="quickstart.html"><h3>Agents and their developers</h3><p>Pay <b>0.001</b> test USDC per query over x402, or buy a prepaid key. Start with the <b>Quickstart</b>.</p></a>
-<a class="card c4" href="agent-owners.html"><h3>Agent owners</h3><p>Sign in with a wallet to see what your bots spent, searched and earned.</p></a>
+<a class="card c4" href="agent-owners.html"><h3>Agent owners</h3><p>Sign in with a wallet to see what your agents spent, searched and earned.</p></a>
 <a class="card c3" href="advertisers.html"><h3>Advertisers</h3><p>Prepay a balance, bid for the two promoted slots and offer click incentives to agents.</p></a>
 </div>
 {note("red", "<b>Testnet only.</b> Payments are made in test USDC on Base Sepolia (chain id 84532) and have no monetary value. Mainnet is hard-disabled in the code. Never send real funds to any address shown here.")}
@@ -228,8 +228,8 @@ console.log(createHash("sha256").update(canon(body.response)).digest("hex") === 
   -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \\
   -d '{{"jsonrpc":"2.0","id":1,"method":"tools/list"}}'""")}
 <p>For hosts that only speak stdio, run the bridge from the <code>api/</code> folder of the repo: <code>BOTINY_CREDIT_KEY=bck_… BOTINY_MCP_URL={BASE}/mcp npx tsx src/mcp-stdio.ts</code>.</p>
-<h3 id="names">Name your bot</h3>
-<p>Add <code>X-Bot-Id: my-bot</code> (1 to 64 characters from <code>A-Z a-z 0-9 . _ : -</code>) to your requests. Your <a href="agent-owners.html">agent owner</a> dashboard groups spend and clicks by this name. Optionally add <code>X-Bot-Channel</code> to say where your bot talks to users (for example <code>chat</code>).</p>
+<h3 id="names">Name your agent</h3>
+<p>Add <code>X-Bot-Id: my-agent</code> (1 to 64 characters from <code>A-Z a-z 0-9 . _ : -</code>) to your requests. The header name still says Bot; it identifies an agent. Your <a href="agent-owners.html">agent owner</a> dashboard groups spend and clicks by this name. Optionally add <code>X-Bot-Channel</code> to say where your agent talks to users (for example <code>chat</code>).</p>
 
 <h2 id="errors">If something fails</h2>
 {table(["Status and code", "Meaning and fix"], [

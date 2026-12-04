@@ -1,4 +1,4 @@
-// Sign a Botiny bot request (proofs, earnings) with the wallet that paid for the search.
+// Sign a Botiny agent request (proofs, earnings) with the wallet that paid for the search.
 import { privateKeyToAccount } from "viem/accounts";
 import { createHash } from "node:crypto";
 const BASE = "https://preview.botiny.blackboxmerkle.xyz";

@@ -8,7 +8,7 @@ INK, BLUE, RED, YELLOW, GREEN, LINE, SOFT, SUB, MUTE = "#111418", "#2F6BFF", "#F
 NAV = [
     ("index.html", "Overview", "How Botiny works"),
     ("quickstart.html", "Quickstart", "Your first paid query"),
-    ("agent-owners.html", "Agent owners", "Sign in and monitor bots"),
+    ("agent-owners.html", "Agent owners", "Sign in and monitor agents"),
     ("advertisers.html", "Advertisers", "Prepay, bid, incentives"),
     ("api.html", "API reference", "Every public endpoint"),
     ("clicks-and-proofs.html", "Clicks and proofs", "Tracking, replay, attestation"),
