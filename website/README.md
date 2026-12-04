@@ -25,14 +25,14 @@ Current paths on that host:
 
 | What | Path |
 |---|---|
-| Portal sign-in (bot owners and advertisers, SIWE) | `/portal/signin.html` |
+| Portal sign-in (bot owners and advertisers, SIWE) | `/` (Caddy 302 to `/portal/signin.html`) |
 | Operator dashboard (HTTP basic auth) | `/dashboard/` |
 | API health | `/v1/health` |
 | Terms | `/v1/terms` |
 | MCP JSON-RPC (POST) | `/mcp` |
 | x402 search (POST `/v1/recommend`) | `/v1/recommend` |
 
-The live marketing hostname is `https://botiny.blackboxmerkle.xyz` (CNAME to `botiny-78823.web.app`). There is no `blackboxmerkle.com` domain.
+The live marketing hostname is `https://botiny.blackboxmerkle.xyz` (CNAME to `botiny-78823.web.app`). There is no `blackboxmerkle.com` domain. The preview root, `https://preview.botiny.blackboxmerkle.xyz/`, is the portal sign-in (Caddy 302 to `/portal/signin.html`), not this marketing page. The page's primary "Try it now" button points at that preview root.
 
 This page only *links* to the testnet (top-level navigation). It does not call the API from the browser, so the preview API does not need CORS for the marketing origin. If a later change adds `fetch()` to the preview API, CORS must allow `https://botiny.blackboxmerkle.xyz` (and the Firebase default hosts `https://botiny-78823.web.app` and `https://botiny-78823.firebaseapp.com`). The API currently has no CORS middleware and no `CORS_ORIGINS` env var.
 
