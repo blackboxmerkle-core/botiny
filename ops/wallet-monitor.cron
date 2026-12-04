@@ -1,0 +1,6 @@
+# Botiny testnet wallet monitor — every 15 minutes (Europe/London / UTC).
+# Install: sudo cp ops/wallet-monitor.cron /etc/cron.d/botiny-wallet-monitor && sudo chmod 644 /etc/cron.d/botiny-wallet-monitor
+# Secret lives in /home/botiny/botiny/monitor.env (0600, not in git).
+SHELL=/bin/sh
+PATH=/usr/bin:/bin
+*/15 * * * * botiny /usr/bin/python3 /home/botiny/botiny/ops/wallet-monitor.py
