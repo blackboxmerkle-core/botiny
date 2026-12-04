@@ -119,7 +119,7 @@ test("campaigns: list with pacing.ts fields, dry-run draft, insufficient balance
   assert.equal((await get(`/v1/advertisers/me/listings/${LID}/stats`, otherAdv)).status, 403);
 });
 
-test("bot-owner monitoring is scoped to the signed-in wallet (+ linked wallets); replay MATCH; appeal", async () => {
+test("agent-owner monitoring is scoped to the signed-in wallet (+ linked wallets); replay MATCH; appeal", async () => {
   _resetRateLimits();
   for (let i = 0; i < 3; i++) assert.equal((await rec(owner.address, "portal-bot")).status, 200);
   assert.equal((await rec(owner.address, null)).status, 200);

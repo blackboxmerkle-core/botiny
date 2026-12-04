@@ -23,6 +23,6 @@ JSON under `/dashboard/api/…`. CSRF and lockout protections apply. “Try a se
 
 ## Portal
 
-Advertisers and bot owners sign in with SIWE and use `/portal`. The static front end is not in this folder; `PORTAL_APP_DIR` defaults to a sibling `botiny-brand/portal-app` checkout. The API only serves an allow-list of `*.html` and `assets/`.
+Advertisers and agent owners sign in with SIWE and use `/portal`. The static front end is not in this folder; `PORTAL_APP_DIR` defaults to a sibling `botiny-brand/portal-app` checkout. The API only serves an allow-list of `*.html` and `assets/`.
 
 This directory is reserved for a future standalone admin app.

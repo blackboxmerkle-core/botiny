@@ -25,7 +25,7 @@ Current paths on that host:
 
 | What | Path |
 |---|---|
-| Portal sign-in (bot owners and advertisers, SIWE) | `/` (Caddy 302 to `/portal/signin.html`) |
+| Portal sign-in (agent owners and advertisers, SIWE) | `/` (Caddy 302 to `/portal/signin.html`) |
 | Operator dashboard (HTTP basic auth) | `/dashboard/` |
 | API health | `/v1/health` |
 | Terms | `/v1/terms` |

@@ -1,4 +1,4 @@
-// Human portal API: SIWE (EIP-4361) sign-in + short-lived sessions, advertiser wallet<->API-key link, bot-owner
+// Human portal API: SIWE (EIP-4361) sign-in + short-lived sessions, advertiser wallet<->API-key link, agent-owner
 // monitoring scoped to the signed-in wallet(s), listing suggestions (public submit + admin review -> crawler queue),
 // advertiser campaign views (campaign = listing bid + incentive offer; no campaign table). Read-only w.r.t. ranking:
 // nothing here writes rank/hash inputs except via the existing setBid/setIncentive/insertListing paths.
@@ -270,7 +270,7 @@ export function suggestionsAdminRouter() {
   return r;
 }
 
-// ---------- bot-owner monitoring ----------
+// ---------- agent-owner monitoring ----------
 const RANGES: Record<string, { ms: number; bucket: "hour" | "day" }> = { "24h": { ms: 86_400_000, bucket: "hour" }, "7d": { ms: 7 * 86_400_000, bucket: "day" }, "30d": { ms: 30 * 86_400_000, bucket: "day" } };
 const NONE = "_none";   // path token for requests without X-Bot-Id
 const botFilter = (bot: string, idx: number) => bot === NONE ? "r.bot_id IS NULL" : `r.bot_id = $${idx}`;
@@ -381,7 +381,7 @@ export function portalRouter() {
     res.status(chk.ok ? 200 : 422).json({ id: s.suggestion_id, claim: { method, status: claim.status, error: claim.error, checked_at: claim.checked_at } });
   }));
 
-  // --- bot owner ---
+  // --- agent owner ---
   r.get("/v1/bots/me", requireSession(), h(async (_req, res) => {
     const s: Session = res.locals.session; const W = await ownedWallets(s.address);
     const bots = await q(`SELECT r.bot_id, array_agg(DISTINCT lower(r.payer)) paying_wallets, array_agg(DISTINCT r.payment_network) FILTER (WHERE r.payment_network IS NOT NULL) chains,
