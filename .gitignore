@@ -6,3 +6,6 @@ logs/
 api/node_modules
 api/.env
 api/logs/
+
+__pycache__/
+*.pyc

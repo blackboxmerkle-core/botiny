@@ -1,0 +1,23 @@
+{
+  "nonce": "f811499b6ac7ac23d3badc809290fc79",
+  "expires_at": "2026-12-04T14:40:14.966Z",
+  "domain": "preview.botiny.blackboxmerkle.xyz",
+  "uri": "https://preview.botiny.blackboxmerkle.xyz",
+  "chain_id": 84532,
+  "version": "1",
+  "statement": "Sign in to Botiny (testnet). This request will not trigger a blockchain transaction or cost any gas.",
+  "resources": [
+    "botiny:role:bot_owner",
+    "botiny:role:advertiser"
+  ],
+  "allowed_chain_ids": [
+    84532,
+    11155111,
+    421614,
+    11155420,
+    80002,
+    43113,
+    1301,
+    4801
+  ]
+}

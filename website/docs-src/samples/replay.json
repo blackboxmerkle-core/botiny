@@ -1,0 +1,31 @@
+{
+  "request_id": "req_593f84f8-0584-44d6-8d70-700eb817841d",
+  "logged_hash": "162a86c1f70c7cb0d8845e058884659112a761e053894acb4ef422b992832dfa",
+  "replayed_hash": "162a86c1f70c7cb0d8845e058884659112a761e053894acb4ef422b992832dfa",
+  "match": true,
+  "result": "MATCH",
+  "request_hash_ok": true,
+  "payment_status": "settled",
+  "catalogue_seq": 14716,
+  "market_seq": 1267,
+  "settings_version": 3,
+  "ranker_version": "promo-v4;qualify=score>=threshold;sponsored=…",
+  "tos": {
+    "version": 1,
+    "sha256": "0xf0dfcb242f3be7f661062f3041f7d62dd2f844dff6515c426e811ae7d08c6afb",
+    "proof": {
+      "salt": "0xd754576392a4ad642ed08e97dc4235743ea054f54874346dd687efdc2031ed4c",
+      "nonce": "0x9433542a834a404d39bc2f48612ecd458389a5161b2f98f39374e8b8c4cda0ba",
+      "method": "eip3009-nonce",
+      "formula": "keccak256(tosHash||requestHash||salt)",
+      "request_hash": "0x2b6d6758075ac517b9eead2965ef5e284354962174ff1bb5cdcb802a9d053cbd"
+    }
+  },
+  "payment": {
+    "network": "base-sepolia",
+    "chain_id": 84532,
+    "settle_tx": "0x05cdc2e0dce01f87e2486a4348a96b1197212e01e6f07ecbf3af3b56c6bd8bec",
+    "settle_via": "self",
+    "pay_to": "0x0e66433540a91D9683E939c8Ac17BC084571D050"
+  }
+}

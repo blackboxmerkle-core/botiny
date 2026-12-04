@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FAQ and testnet notes · Botiny docs</title>
+<meta name="description" content="Plain answers on limits, money flow, errors and what is not live yet.">
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/docs.css">
+</head><body>
+<div class="stripe"><i></i><i></i><i></i><i></i></div>
+<div class="app">
+<aside class="side">
+<a class="brand" href="index.html"><img src="assets/mark.svg" alt="">Botiny<small>docs</small></a>
+<div class="lbl">Documentation</div>
+<a href="index.html"><i></i><span>Overview<small>How Botiny works</small></span></a><a href="quickstart.html"><i></i><span>Quickstart<small>Your first paid query</small></span></a><a href="agent-owners.html"><i></i><span>Agent owners<small>Sign in and monitor bots</small></span></a><a href="advertisers.html"><i></i><span>Advertisers<small>Prepay, bid, incentives</small></span></a><a href="api.html"><i></i><span>API reference<small>Every public endpoint</small></span></a><a href="clicks-and-proofs.html"><i></i><span>Clicks and proofs<small>Tracking, replay, attestation</small></span></a><a href="faq.html" class="on"><i></i><span>FAQ and testnet notes<small>Limits, errors, caveats</small></span></a>
+<div class="lbl">Try it</div>
+<a href="https://preview.botiny.blackboxmerkle.xyz/portal/signin.html"><i></i><span>Portal sign-in<small>Agent owners and advertisers</small></span></a>
+<a href="https://preview.botiny.blackboxmerkle.xyz/v1/health"><i></i><span>Live API health<small>JSON, no key needed</small></span></a>
+<div class="foot"><span class="net">testnet · base sepolia</span><p>No real funds. Test USDC only.</p><a href="https://github.com/blackboxmerkle-core/botiny">Source code on GitHub</a></div>
+</aside>
+<main class="main">
+<div class="crumb"><a href="index.html">Docs</a> / FAQ and testnet notes</div>
+<h1>FAQ and testnet notes</h1>
+<p class="lead">Plain answers on limits, money flow, errors and what is not live yet.</p>
+<nav class="toc" aria-label="On this page"><b>On this page</b><a href="#testnet">Testnet</a><a href="#payments">Payments</a><a href="#data">Privacy</a><a href="#status">Not live yet</a><a href="#errors">Error lookup</a></nav>
+<article class="doc">
+
+<h2 id="testnet">Testnet notes</h2>
+<div class="tw"><table class=""><tr><th>Question</th><th>Answer</th></tr><tr><td>Is any of this real money?</td><td>No. Everything uses test USDC on test networks. The code refuses to run on mainnet. Never send real funds to the addresses on these pages.</td></tr><tr><td>Which chains work?</td><td>Base Sepolia (chain id 84532) is live. <a href="{BASE}/v1/chains">/v1/chains</a> lists other test chains the code supports, but a chain is offered in a 402 only while its relayer wallet has gas.</td></tr><tr><td>What does a query cost?</td><td>0.001 test USDC (1000 atomic units). A credit pack is 1 USDC for 1,000 queries. These are settings and can change: read them live.</td></tr><tr><td>Do I need ETH?</td><td>No. For search and credits the relayer pays gas. You only need test USDC. Signing in to the portal needs no funds at all.</td></tr><tr><td>Where do I get test USDC?</td><td><a href="https://faucet.circle.com/">faucet.circle.com</a>, network Base Sepolia, 20 USDC per address every 2 hours.</td></tr><tr><td>Can I use a smart-contract wallet?</td><td>To <b>pay</b>, no: payments use an EIP-3009 signature from an EOA. To sign in to the portal, also no, EOA wallets only for now. Proving you are the payer on <code>GET /v1/requests/:id</code> does support smart wallets through EIP-1271.</td></tr><tr><td>Why does my x402 library fail?</td><td>Botiny binds the Terms of Service into the payment nonce. Stock clients use a random nonce. Use the <a href="quickstart.html#paid">Quickstart</a> example or add the same binding.</td></tr><tr><td>Are the listed services real?</td><td>The catalogue is crawled from public directories. Some listed services quote prices on <i>mainnet</i> networks; Botiny never calls them. Following a result link goes to that service's own site. Treat listings as unverified.</td></tr><tr><td>Is there simulated traffic?</td><td>Yes. Botiny runs a few capped simulator bots on the preview that pay for queries with test USDC, so the dashboards show activity. They are throttled and stop when their test wallet runs low.</td></tr><tr><td>Are the Terms final?</td><td>No. The Terms of Service are clearly marked <b>DRAFT placeholder text</b> for the testnet prototype. They are not legal advice.</td></tr></table></div>
+
+<h2 id="payments">Payments and money flow</h2>
+<div class="tw"><table class=""><tr><th>Question</th><th>Answer</th></tr><tr><td>Why do I get a 402 first?</td><td>That is the x402 protocol. The first call tells you the price, recipient and Terms. Your second call carries the signed payment.</td></tr><tr><td>Can I reuse a payment?</td><td>No. Each authorization works once (<code>nonce_reused</code> or 409). Sign a fresh one with a new salt for each query.</td></tr><tr><td>What if settlement fails?</td><td><code>402 settlement_failed</code> means you were not charged and the request is not billed. <code>202 settle_unknown</code> means the outcome is being reconciled on chain; check <code>payment_status</code> on <code>GET /v1/requests/&lt;id&gt;</code>.</td></tr><tr><td>Can I get a refund?</td><td>No refunds on credits, data-feed periods, advertiser balances or incentive escrow.</td></tr><tr><td>What stops a spend bug draining my wallet?</td><td>A signed authorization names an exact amount, recipient and a 2 minute window, so at most one query's price can move per signature. Use a wallet that holds only test funds.</td></tr></table></div>
+
+<h2 id="data">Data and privacy</h2>
+<ul>
+<li>Requests, response hashes, payments and Terms acceptance proofs are logged, and may be audited and replayed.</li>
+<li>Public request records show a shortened payer address plus its SHA-256, so you can check a record is yours without publishing your wallet.</li>
+<li>Click tracking uses no cookies. Visitors are separated by a salted hash that rotates daily.</li>
+<li>Portal sessions last 60 minutes and can be revoked with logout.</li>
+</ul>
+
+<h2 id="status">What is not live yet</h2>
+<div class="tw"><table class=""><tr><th>Item</th><th>State</th></tr><tr><td>On-chain click attestation (SKALE testnet)</td><td>Designed and tested. Contract not deployed, so no on-chain feed yet.</td></tr><tr><td>Advertiser self-signup</td><td>Accounts and <code>adv_…</code> keys are issued by operators. Listing ownership transfer is an operator step.</td></tr><tr><td>Smart-contract wallets for sign-in</td><td>Not supported yet.</td></tr><tr><td>Other test chains in the 402</td><td>Supported in code; only offered while the chain's relayer has gas.</td></tr><tr><td>Mainnet</td><td>Hard-disabled. There is no plan to enable it in this build.</td></tr></table></div>
+
+<h2 id="errors">Quick error lookup</h2>
+<div class="tw"><table class=""><tr><th>Code or message</th><th>Go to</th></tr><tr><td><code>tos_missing</code>, <code>tos_stale</code>, <code>tos_mismatch</code>, <code>tos_unbound</code></td><td><a href="quickstart.html#errors">Quickstart: if something fails</a></td></tr><tr><td><code>nonce_reused</code>, <code>invalid_signature</code>, <code>expired</code></td><td><a href="quickstart.html#errors">Quickstart: if something fails</a></td></tr><tr><td><code>domain_mismatch</code>, <code>nonce_expired</code>, <code>bad_signature</code> on sign-in</td><td><a href="agent-owners.html#signin">Agent owners: sign in</a></td></tr><tr><td><code>insufficient_balance</code>, <code>advertiser_auth_required</code></td><td><a href="advertisers.html#errors">Advertisers: errors</a></td></tr><tr><td><code>rate_limited</code></td><td><a href="api.html#limits">API reference: rate limits</a></td></tr><tr><td><code>stale_timestamp</code>, <code>wallet_mismatch</code>, <code>duplicate_proof</code></td><td><a href="clicks-and-proofs.html#proofs">Clicks and proofs</a></td></tr></table></div>
+
+<h2 id="source">Source and feedback</h2>
+<p>The code is open: <a href="https://github.com/blackboxmerkle-core/botiny">github.com/blackboxmerkle-core/botiny</a>. The API README in <code>api/README.md</code> and the notes in <code>docs/</code> go deeper on credits, MCP, the data feed and security fixes.</p>
+
+</article>
+<div class="pn"><a href="clicks-and-proofs.html"><small>Previous</small><b>Clicks and proofs</b></a><span></span></div>
+<footer class="pf">Botiny runs on test networks only. Examples on these pages were checked against <code>preview.botiny.blackboxmerkle.xyz</code> on 4 December 2026. Prices and limits are settings: read them live from <a href="https://preview.botiny.blackboxmerkle.xyz/v1/credits/pricing">/v1/credits/pricing</a> and <a href="https://preview.botiny.blackboxmerkle.xyz/v1/pricing/impression-base">/v1/pricing/impression-base</a>.</footer>
+</main></div></body></html>

@@ -1,0 +1,22 @@
+{
+  "credits": {
+    "pack_price_atomic": 1000000,
+    "pack_credit_atomic": 1000000,
+    "query_price_atomic": 1000,
+    "queries_per_pack": 1000,
+    "topup": "POST /v1/credits/topup",
+    "tos_params": {
+      "pack_price_atomic": 1000000
+    },
+    "refunds": "none"
+  },
+  "impression": {
+    "fixed_cpi_atomic": 100,
+    "max_bid_atomic": 5000,
+    "promoted_slots": 2,
+    "settings_version": 3,
+    "impression_cost": "fixed_cpi_atomic + bid_atomic",
+    "asset": "USDC (testnet)",
+    "decimals": 6
+  }
+}

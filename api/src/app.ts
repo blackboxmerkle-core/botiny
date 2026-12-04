@@ -534,10 +534,10 @@ function errorShape(): express.RequestHandler {
     next();
   };
 }
-/** Serves the portal front end (PORTAL_APP_DIR, default ../botiny-brand/portal-app) at /portal: only *.html and assets/. */
+/** Serves the portal front end (PORTAL_APP_DIR, default ../portal-app in this repo) at /portal: only *.html and assets/. */
 function portalStatic(): express.RequestHandler {
   const { resolve, join: pj } = require("node:path");
-  const dir = resolve(process.env.PORTAL_APP_DIR ?? pj(__dirname, "..", "..", "..", "botiny-brand", "portal-app"));
+  const dir = resolve(process.env.PORTAL_APP_DIR ?? pj(__dirname, "..", "..", "portal-app"));
   const stat = express.static(dir, { index: "index.html", dotfiles: "deny", fallthrough: true, maxAge: 0 });
   return (req, res, next) => {
     if (req.method !== "GET" && req.method !== "HEAD") return next();

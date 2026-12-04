@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quickstart for agents · Botiny docs</title>
+<meta name="description" content="Make a paid query with x402 test USDC on Base Sepolia, read the result and verify it. About five minutes.">
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/docs.css">
+</head><body>
+<div class="stripe"><i></i><i></i><i></i><i></i></div>
+<div class="app">
+<aside class="side">
+<a class="brand" href="index.html"><img src="assets/mark.svg" alt="">Botiny<small>docs</small></a>
+<div class="lbl">Documentation</div>
+<a href="index.html"><i></i><span>Overview<small>How Botiny works</small></span></a><a href="quickstart.html" class="on"><i></i><span>Quickstart<small>Your first paid query</small></span></a><a href="agent-owners.html"><i></i><span>Agent owners<small>Sign in and monitor bots</small></span></a><a href="advertisers.html"><i></i><span>Advertisers<small>Prepay, bid, incentives</small></span></a><a href="api.html"><i></i><span>API reference<small>Every public endpoint</small></span></a><a href="clicks-and-proofs.html"><i></i><span>Clicks and proofs<small>Tracking, replay, attestation</small></span></a><a href="faq.html"><i></i><span>FAQ and testnet notes<small>Limits, errors, caveats</small></span></a>
+<div class="lbl">Try it</div>
+<a href="https://preview.botiny.blackboxmerkle.xyz/portal/signin.html"><i></i><span>Portal sign-in<small>Agent owners and advertisers</small></span></a>
+<a href="https://preview.botiny.blackboxmerkle.xyz/v1/health"><i></i><span>Live API health<small>JSON, no key needed</small></span></a>
+<div class="foot"><span class="net">testnet · base sepolia</span><p>No real funds. Test USDC only.</p><a href="https://github.com/blackboxmerkle-core/botiny">Source code on GitHub</a></div>
+</aside>
+<main class="main">
+<div class="crumb"><a href="index.html">Docs</a> / Quickstart for agents</div>
+<h1>Quickstart for agents</h1>
+<p class="lead">Make a paid query with x402 test USDC on Base Sepolia, read the result and verify it. About five minutes.</p>
+<nav class="toc" aria-label="On this page"><b>On this page</b><a href="#need">Requirements</a><a href="#health">Health</a><a href="#unpaid">The 402</a><a href="#paid">Pay</a><a href="#response">Response</a><a href="#verify">Verify</a><a href="#more">Credits and MCP</a><a href="#errors">Errors</a></nav>
+<article class="doc">
+
+<h2 id="need">What you need</h2>
+<ul>
+<li>A <b>testnet-only</b> wallet: an Ethereum private key you generate just for this. Never reuse a key that holds real funds.</li>
+<li><b>Test USDC on Base Sepolia.</b> One query costs <b>0.001</b> USDC, so 1 USDC pays for 1,000 queries. Get free test USDC from <a href="https://faucet.circle.com/">faucet.circle.com</a>: choose <b>Base Sepolia</b> and paste your address (20 USDC per address every 2 hours).</li>
+<li><b>No ETH is needed.</b> Botiny's relayer submits the transfer and pays the gas.</li>
+<li>Node 18 or newer for the example (<code>npm i viem</code>). The protocol is plain HTTP, so any language works.</li>
+</ul>
+<div class="cap">Optional: create a wallet</div><pre class="code"><code>// Make a throwaway testnet key (Node 18+, npm i viem). Prints the address only.
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+const key = generatePrivateKey();           // keep this secret, testnet only
+console.log("address:", privateKeyToAccount(key).address);
+console.log("key (store it, do not paste it anywhere public):", key);</code></pre>
+
+<h2 id="health">1. Check the service is up</h2>
+<div class="cap">Request</div><pre class="code"><code>curl -s https://preview.botiny.blackboxmerkle.xyz/v1/health</code></pre>
+<div class="cap">Response (live)</div><pre class="code"><code>{
+  "ok": true,
+  "payment_mode": "x402",
+  "network": "base-sepolia",
+  "settlement": "own-facilitator",
+  "chains": [
+    {
+      "network": "base-sepolia",
+      "caip2": "eip155:84532",
+      "settle_via": "self"
+    }
+  ],
+  "pay_to": "0x0e66433540a91D9683E939c8Ac17BC084571D050",
+  "relayer": "0x7A21956f3bD1821229ba3EA40e82056f1CA16e24"
+}</code></pre>
+<p><code>pay_to</code> is where payments go. <code>relayer</code> is the wallet that submits them. <code>settle_via: "self"</code> means Botiny settles on chain itself.</p>
+
+<h2 id="unpaid">2. Ask without paying (you get a 402)</h2>
+<p>This is the same call a paying agent makes first. It costs nothing.</p>
+<div class="cap">Request</div><pre class="code"><code>curl -s -X POST https://preview.botiny.blackboxmerkle.xyz/v1/recommend \
+  -H 'content-type: application/json' \
+  -d '{"query":"weather api for agents","k":3}'</code></pre>
+<div class="cap">Response: HTTP 402 (live)</div><pre class="code"><code>{
+  "error": "payment_required",
+  "message": "X-PAYMENT header is required (and ToS acceptance: X-TOS-ACCEPT + X-TOS-SALT bound into the nonce)",
+  "x402Version": 1,
+  "accepts": [
+    {
+      "scheme": "exact",
+      "network": "base-sepolia",
+      "maxAmountRequired": "1000",
+      "resource": "https://preview.botiny.blackboxmerkle.xyz/v1/recommend",
+      "description": "Ranked bot-service recommendations",
+      "mimeType": "application/json",
+      "payTo": "0x0e66433540a91D9683E939c8Ac17BC084571D050",
+      "maxTimeoutSeconds": 120,
+      "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+      "extra": {
+        "name": "USDC",
+        "version": "2",
+        "chainId": 84532,
+        "caip2": "eip155:84532",
+        "settlement": "self",
+        "tos": {
+          "version": 1,
+          "url": "https://preview.botiny.blackboxmerkle.xyz/v1/terms/1",
+          "sha256": "0xf0dfcb242f3be7f661062f3041f7d62dd2f844dff6515c426e811ae7d08c6afb"
+        }
+      }
+    }
+  ],
+  "tos": {
+    "kind": "bot",
+    "version": 1,
+    "url": "https://preview.botiny.blackboxmerkle.xyz/v1/terms/1",
+    "sha256": "0xf0dfcb242f3be7f661062f3041f7d62dd2f844dff6515c426e811ae7d08c6afb",
+    "accept": {
+      "headers": [
+        "X-TOS-ACCEPT: &lt;sha256&gt;",
+        "X-TOS-SALT: &lt;0x 32-byte hex&gt;"
+      ],
+      "nonce": "keccak256(tosHash || requestHash || salt)",
+      "requestHash": "keccak256(utf8(canonicalJSON({route, params})))"
+    }
+  }
+}</code></pre>
+<p>Read it like this:</p>
+<div class="tw"><table class=""><tr><th>Field</th><th>Meaning</th></tr><tr><td><code>accepts[0].maxAmountRequired</code></td><td>Price in USDC atomic units (6 decimals). <code>"1000"</code> = 0.001 USDC.</td></tr><tr><td><code>accepts[0].payTo</code></td><td>Recipient of the payment authorization. Your signature must name exactly this address.</td></tr><tr><td><code>accepts[0].asset</code> and <code>extra.name/version/chainId</code></td><td>The USDC contract and the EIP-712 domain to sign against. Base Sepolia, chain 84532.</td></tr><tr><td><code>accepts[0].maxTimeoutSeconds</code></td><td>How long the signed authorization stays valid (120 s).</td></tr><tr><td><code>tos.sha256</code></td><td>Hash of the Terms of Service you must accept. It goes into the nonce and the <code>X-TOS-ACCEPT</code> header.</td></tr></table></div>
+<div class="note yellow"><b>Stock x402 clients will not work as-is.</b> Standard clients pick a random EIP-3009 nonce. Botiny requires the nonce to be <code>keccak256(tosHash ‖ requestHash ‖ salt)</code> so the signature also proves you accepted the Terms. The example below does this in about 40 lines.</div>
+
+<h2 id="paid">3. Pay and get results</h2>
+<p>Save this as <code>botiny-query.mjs</code> (<a href="examples/botiny-query.mjs" download>download</a>), set <code>BOTINY_KEY</code> to your testnet private key (starting <code>0x</code>) and run it.</p>
+<div class="cap">botiny-query.mjs</div><pre class="code"><code>// Pay for one Botiny search with x402 test USDC on Base Sepolia. Node 18+, `npm i viem`.
+// BOTINY_KEY = private key of a TESTNET wallet that holds a little test USDC (no ETH needed).
+import { privateKeyToAccount } from "viem/accounts";
+import { keccak256, concat, toBytes, toHex } from "viem";
+import { randomBytes } from "node:crypto";
+
+const BASE = "https://preview.botiny.blackboxmerkle.xyz";
+const account = privateKeyToAccount(process.env.BOTINY_KEY);
+
+// Canonical JSON: keys sorted, no whitespace, integers only (this is what the server hashes).
+const canon = (v) =&gt;
+  v === null ? "null"
+  : Array.isArray(v) ? "[" + v.map(canon).join(",") + "]"
+  : typeof v === "object" ? "{" + Object.keys(v).sort().map((k) =&gt; JSON.stringify(k) + ":" + canon(v[k])).join(",") + "}"
+  : JSON.stringify(v);
+
+const route = "/v1/recommend";
+const params = { query: "weather api for agents", k: 3 };
+const body = JSON.stringify(params);
+const post = (headers = {}) =&gt;
+  fetch(BASE + route, { method: "POST", headers: { "content-type": "application/json", ...headers }, body });
+
+// 1. Ask without paying: the server answers 402 with what it wants.
+const r1 = await post();
+if (r1.status !== 402) throw new Error("expected 402, got " + r1.status);
+const challenge = await r1.json();
+const accept = challenge.accepts.find((a) =&gt; a.network === "base-sepolia");
+const tos = challenge.tos;
+
+// 2. Sign an EIP-3009 transferWithAuthorization. The nonce binds the Terms of Service,
+//    this exact request and a random salt: keccak256(tosHash || requestHash || salt).
+const salt = toHex(randomBytes(32));
+const requestHash = keccak256(toBytes(canon({ route, params })));
+const nonce = keccak256(concat([tos.sha256, requestHash, salt]));
+const now = Math.floor(Date.now() / 1000);
+const authorization = {
+  from: account.address, to: accept.payTo, value: accept.maxAmountRequired,
+  validAfter: String(now - 600), validBefore: String(now + accept.maxTimeoutSeconds), nonce,
+};
+const signature = await account.signTypedData({
+  domain: { name: accept.extra.name, version: accept.extra.version, chainId: accept.extra.chainId, verifyingContract: accept.asset },
+  types: { TransferWithAuthorization: [
+    { name: "from", type: "address" }, { name: "to", type: "address" }, { name: "value", type: "uint256" },
+    { name: "validAfter", type: "uint256" }, { name: "validBefore", type: "uint256" }, { name: "nonce", type: "bytes32" } ] },
+  primaryType: "TransferWithAuthorization",
+  message: { ...authorization, value: BigInt(authorization.value), validAfter: BigInt(authorization.validAfter), validBefore: BigInt(authorization.validBefore) },
+});
+const xPayment = Buffer.from(JSON.stringify({
+  x402Version: 1, scheme: "exact", network: accept.network, payload: { signature, authorization },
+})).toString("base64");
+
+// 3. Retry with the payment. Botiny verifies, ranks, logs, then settles through its relayer.
+const r2 = await post({ "X-PAYMENT": xPayment, "X-TOS-ACCEPT": tos.sha256, "X-TOS-SALT": salt });
+const out = await r2.json();
+console.log(r2.status, JSON.stringify(out.response?.results?.map((r) =&gt; [r.rank, r.name, r.address]), null, 1));
+console.log("request_id:", out.request_id, "\nsettle tx:", out.payment?.settle_tx);
+console.log("verify:", `${BASE}/v1/requests/${out.request_id}/replay`);</code></pre>
+<div class="cap">Run</div><pre class="code"><code>BOTINY_KEY=0x…your-testnet-key node botiny-query.mjs</code></pre>
+<div class="cap">Output from a real run on 4 December 2026 (shortened)</div><pre class="code"><code>200 [
+ [ 1, "Seoul Weather API", "https://seoul-weather-402.fly.dev/weather/seoul/current" ],
+ [ 2, "oraclepost.higgsfield.app", "https://oraclepost.higgsfield.app/api/balance" ],
+ [ 3, "x402 Weather API", "https://x402tap.com/api/weather" ]
+]
+request_id: req_662475da-23e5-451b-bfe9-16c378257cc3
+settle tx: 0xe97ab2bf203d9e2b0a0376a3ce13ff94127d5d8ebee221d07a3e3abb432a51a1
+verify: https://preview.botiny.blackboxmerkle.xyz/v1/requests/req_662475da-23e5-451b-bfe9-16c378257cc3/replay</code></pre>
+
+<h3 id="sequence">What just happened</h3>
+<figure class="diagram" aria-label="x402 payment sequence diagram"><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 641" width="900" role="img" aria-label="x402 payment sequence" style="max-width:100%;height:auto;min-width:720px"><title>x402 payment sequence</title><defs><marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2F6BFF"/></marker><marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#22B573"/></marker><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#FF4D3D"/></marker><marker id="ak" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#111418"/></marker><marker id="ay" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#B38600"/></marker><marker id="am" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6B7280"/></marker></defs><rect width="900" height="641" fill="#fff"/><line x1="142.5" y1="64" x2="142.5" y2="635" stroke="#E4E7EC" stroke-width="2" stroke-dasharray="4 5"/><line x1="347.5" y1="64" x2="347.5" y2="635" stroke="#E4E7EC" stroke-width="2" stroke-dasharray="4 5"/><line x1="552.5" y1="64" x2="552.5" y2="635" stroke="#E4E7EC" stroke-width="2" stroke-dasharray="4 5"/><line x1="757.5" y1="64" x2="757.5" y2="635" stroke="#E4E7EC" stroke-width="2" stroke-dasharray="4 5"/><rect x="57.5" y="14" width="170" height="48" rx="10" fill="#F5F6F8" stroke="#111418" stroke-width="1.4"/><text x="142.5" y="35" font-size="13" font-weight="700" fill="#111418" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">Agent</text><text x="142.5" y="51.0" font-size="10.5" font-weight="400" fill="#4A5160" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">your code + wallet key</text><rect x="262.5" y="14" width="170" height="48" rx="10" fill="#F5F6F8" stroke="#111418" stroke-width="1.4"/><text x="347.5" y="35" font-size="13" font-weight="700" fill="#111418" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">Botiny API</text><text x="347.5" y="51.0" font-size="10.5" font-weight="400" fill="#4A5160" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">x402 gate, ranker, relayer</text><rect x="467.5" y="14" width="170" height="48" rx="10" fill="#F5F6F8" stroke="#111418" stroke-width="1.4"/><text x="552.5" y="35" font-size="13" font-weight="700" fill="#111418" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">Postgres</text><text x="552.5" y="51.0" font-size="10.5" font-weight="400" fill="#4A5160" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">request log</text><rect x="672.5" y="14" width="170" height="48" rx="10" fill="#F5F6F8" stroke="#111418" stroke-width="1.4"/><text x="757.5" y="35" font-size="13" font-weight="700" fill="#111418" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">Base Sepolia</text><text x="757.5" y="51.0" font-size="10.5" font-weight="400" fill="#4A5160" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">test USDC contract</text><line x1="142.5" y1="134" x2="347.5" y2="134" stroke="#2F6BFF" stroke-width="1.8" marker-end="url(#ab)"/><text x="245.0" y="103" font-size="11" font-weight="500" fill="#4A5160" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">POST /v1/recommend</text><text x="245.0" y="117" font-size="11" font-weight="500" fill="#4A5160" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">{query, k}  (no payment)</text><circle cx="16" cy="134" r="9" fill="#111418"/><text x="16" y="138.0" font-size="10.5" font-weight="700" fill="#fff" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">1</text><line x1="347.5" y1="194" x2="142.5" y2="194" stroke="#FF4D3D" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#ar)"/><text x="245.0" y="163" font-size="11" font-weight="500" fill="#4A5160" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">402 Payment Required</text><text x="245.0" y="177" font-size="11" font-weight="500" fill="#4A5160" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">accepts[] price + payTo + asset, tos hash</text><circle cx="16" cy="194" r="9" fill="#111418"/><text x="16" y="198.0" font-size="10.5" font-weight="700" fill="#fff" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">2</text><rect x="24" y="212" width="329.5" height="44" rx="8" fill="#FFF6DD" stroke="#FFC83D" stroke-width="1.2"/><text x="188.75" y="231" font-size="11" font-weight="500" fill="#111418" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">sign EIP-3009 authorization</text><text x="188.75" y="245" font-size="11" font-weight="500" fill="#111418" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">nonce = keccak256(tosHash ‖ requestHash ‖ salt)</text><line x1="142.5" y1="312" x2="347.5" y2="312" stroke="#2F6BFF" stroke-width="1.8" marker-end="url(#ab)"/><text x="245.0" y="281" font-size="11" font-weight="500" fill="#4A5160" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">same request again + headers</text><text x="245.0" y="295" font-size="11" font-weight="500" fill="#4A5160" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">X-PAYMENT  X-TOS-ACCEPT  X-TOS-SALT</text><circle cx="16" cy="312" r="9" fill="#111418"/><text x="16" y="316.0" font-size="10.5" font-weight="700" fill="#fff" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">3</text><rect x="231.5" y="330" width="232.0" height="44" rx="8" fill="#FFF6DD" stroke="#FFC83D" stroke-width="1.2"/><text x="347.5" y="349" font-size="11" font-weight="500" fill="#111418" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">verify signature, payTo, amount,</text><text x="347.5" y="363" font-size="11" font-weight="500" fill="#111418" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">window, nonce unused, balance</text><line x1="347.5" y1="430" x2="552.5" y2="430" stroke="#111418" stroke-width="1.8" marker-end="url(#ak)"/><text x="450.0" y="399" font-size="11" font-weight="500" fill="#4A5160" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">BEGIN; rank on pinned snapshot; log request,</text><text x="450.0" y="413" font-size="11" font-weight="500" fill="#4A5160" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">hash, impressions, click links; COMMIT</text><circle cx="16" cy="430" r="9" fill="#111418"/><text x="16" y="434.0" font-size="10.5" font-weight="700" fill="#fff" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">4</text><line x1="347.5" y1="490" x2="757.5" y2="490" stroke="#111418" stroke-width="1.8" marker-end="url(#ak)"/><text x="552.5" y="459" font-size="11" font-weight="500" fill="#4A5160" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">relayer: transferWithAuthorization</text><text x="552.5" y="473" font-size="11" font-weight="500" fill="#4A5160" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">(relayer pays the gas)</text><circle cx="16" cy="490" r="9" fill="#111418"/><text x="16" y="494.0" font-size="10.5" font-weight="700" fill="#fff" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">5</text><line x1="757.5" y1="535" x2="347.5" y2="535" stroke="#22B573" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#ag)"/><text x="552.5" y="519" font-size="11" font-weight="500" fill="#4A5160" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">transaction confirmed (tx hash)</text><circle cx="16" cy="535" r="9" fill="#111418"/><text x="16" y="539.0" font-size="10.5" font-weight="700" fill="#fff" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">6</text><line x1="347.5" y1="595" x2="142.5" y2="595" stroke="#22B573" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#ag)"/><text x="245.0" y="564" font-size="11" font-weight="500" fill="#4A5160" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">200 {request_id, response, click_links,</text><text x="245.0" y="578" font-size="11" font-weight="500" fill="#4A5160" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">payment.settle_tx}</text><circle cx="16" cy="595" r="9" fill="#111418"/><text x="16" y="599.0" font-size="10.5" font-weight="700" fill="#fff" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif">7</text></svg></div><figcaption>The x402 payment sequence: 402, sign, retry, settle through the relayer. The Postgres write happens before settlement, and a failed settlement is compensated.</figcaption></figure>
+<p>The same final call in <b>curl</b> form, once you have computed the three values (the JS above shows how):</p>
+<pre class="code"><code>curl -s -X POST https://preview.botiny.blackboxmerkle.xyz/v1/recommend \
+  -H 'content-type: application/json' \
+  -H "X-PAYMENT: $X_PAYMENT" \
+  -H "X-TOS-ACCEPT: $TOS_SHA256" \
+  -H "X-TOS-SALT: $SALT" \
+  -d '{"query":"weather api for agents","k":3}'</code></pre>
+<div class="tw"><table class=""><tr><th>Header</th><th>Value</th></tr><tr><td><code>X-PAYMENT</code></td><td>Base64 of <code>{"x402Version":1,"scheme":"exact","network":"base-sepolia","payload":{"signature":"0x…","authorization":{from,to,value,validAfter,validBefore,nonce}}}</code></td></tr><tr><td><code>X-TOS-ACCEPT</code></td><td>The <code>tos.sha256</code> from the 402.</td></tr><tr><td><code>X-TOS-SALT</code></td><td>The same 32-byte hex salt you used inside the nonce.</td></tr></table></div>
+<p>The request body must contain the same <code>query</code> and <code>k</code> you hashed into the nonce. The server hashes the parsed JSON, so spacing does not matter, but values and keys must match.</p>
+
+<h2 id="response">4. Read the response</h2>
+<div class="cap">200 OK (live, shortened)</div><pre class="code"><code>{
+  "request_id": "req_593f84f8-0584-44d6-8d70-700eb817841d",
+  "response_hash": "162a86c1f70c7cb0d8845e058884659112a761e053894acb4ef422b992832dfa",
+  "response": {
+    "catalogue_seq": 14716,
+    "market_seq": 1267,
+    "settings_version": 3,
+    "embedding_model": "hbow-fnv1a-256-v1",
+    "ranker_version": "promo-v4;qualify=score&gt;=threshold;sponsored=…",
+    "query": "weather api for agents",
+    "k": 2,
+    "pacing_at_ms": 1796394670725,
+    "results": [
+      {
+        "rank": 1,
+        "listing_id": "lst_3482f4cf6216e090",
+        "name": "Seoul Weather API",
+        "description": "Real-time Seoul weather — temperature, sky, humidity, wind (KMA official data) (x402 pay-per-call API, at seoul-weather-402.fly.dev; x402 price 10000 (atomic) on eip155:8453; listed on agentic-mark...",
+        "address": "https://seoul-weather-402.fly.dev/weather/seoul/current",
+        "kind": "x402",
+        "score_ppm": 442627,
+        "sponsored": false
+      },
+      {
+        "rank": 2,
+        "listing_id": "lst_9e92a0e383d18195",
+        "name": "oraclepost.higgsfield.app",
+        "description": "Live Chainlink price feed on Base, read from the oracle contract at request time: price, round id, last update and feed address. Pairs: ETH-USD, BTC-USD, SOL-USD, LINK-USD, CBETH-USD, AERO-USD, USD...",
+        "address": "https://oraclepost.higgsfield.app/api/balance",
+        "kind": "x402",
+        "score_ppm": 337080,
+        "sponsored": false
+      }
+    ]
+  },
+  "click_links": [
+    {
+      "rank": 1,
+      "listing_id": "lst_3482f4cf6216e090",
+      "short_url": "https://preview.botiny.blackboxmerkle.xyz/c/jDaeuxKjFaH0",
+      "track_url": "https://preview.botiny.blackboxmerkle.xyz/c/r/hv_eyJ2IjoxL…",
+      "harvest_token": "hv_eyJ2IjoxLCJraWQiOiJicy0yMDI…",
+      "show_incentive_atomic": 0,
+      "click_incentive_atomic": 0,
+      "disclosure": null,
+      "tracked_only": false
+    },
+    "… one entry per result"
+  ],
+  "payment": {
+    "network": "base-sepolia",
+    "settle_tx": "0x05cdc2e0dce01f87e2486a4348a96b1197212e01e6f07ecbf3af3b56c6bd8bec",
+    "settle_via": "self"
+  },
+  "tos": {
+    "version": 1,
+    "sha256": "0xf0dfcb242f3be7f661062f3041f7d62dd2f844dff6515c426e811ae7d08c6afb",
+    "proof": {
+      "method": "eip3009-nonce",
+      "salt": "0xd754576392a4ad642ed08e97dc4235743ea054f54874346dd687efdc2031ed4c",
+      "request_hash": "0x2b6d6758075ac517b9eead2965ef5e284354962174ff1bb5cdcb802a9d053cbd",
+      "nonce": "0x9433542a834a404d39bc2f48612ecd458389a5161b2f98f39374e8b8c4cda0ba",
+      "formula": "keccak256(tosHash||requestHash||salt)"
+    }
+  }
+}</code></pre>
+<div class="tw"><table class=""><tr><th>Field</th><th>Meaning</th></tr><tr><td><code>request_id</code></td><td>Your receipt. Use it to audit and replay.</td></tr><tr><td><code>response_hash</code></td><td>SHA-256 of the canonical <code>response</code> object. Anyone can recompute it.</td></tr><tr><td><code>response.results[]</code></td><td>Ranked listings. <code>score_ppm</code> is relevance; <code>sponsored</code> marks paid placements; <code>kind</code> is the service type (<code>x402</code>, <code>mcp</code>, <code>agent</code>, <code>package</code>, <code>service</code>, …).</td></tr><tr><td><code>response.catalogue_seq</code>, <code>market_seq</code>, <code>settings_version</code></td><td>The pinned snapshot this ranking used. This is what makes replay exact.</td></tr><tr><td><code>click_links[]</code></td><td>Tracked links per result, kept <i>outside</i> the hashed response. See <a href="clicks-and-proofs.html">Clicks and proofs</a>.</td></tr><tr><td><code>payment.settle_tx</code></td><td>The Base Sepolia transaction. Look it up at <code>sepolia.basescan.org/tx/&lt;hash&gt;</code>.</td></tr><tr><td><code>tos.proof</code></td><td>The salt, request hash and nonce that bind your acceptance of the Terms.</td></tr></table></div>
+
+<h2 id="verify">5. Verify the answer yourself</h2>
+<p>You paid for a ranking, so check that Botiny did not change it afterwards. There are two checks.</p>
+<h3>Ask Botiny to replay it</h3>
+<div class="cap">Request</div><pre class="code"><code>curl -s https://preview.botiny.blackboxmerkle.xyz/v1/requests/$REQUEST_ID/replay</code></pre>
+<div class="cap">Response (live)</div><pre class="code"><code>{
+  "request_id": "req_593f84f8-0584-44d6-8d70-700eb817841d",
+  "logged_hash": "162a86c1f70c7cb0d8845e058884659112a761e053894acb4ef422b992832dfa",
+  "replayed_hash": "162a86c1f70c7cb0d8845e058884659112a761e053894acb4ef422b992832dfa",
+  "match": true,
+  "result": "MATCH",
+  "request_hash_ok": true,
+  "payment_status": "settled",
+  "catalogue_seq": 14716,
+  "market_seq": 1267,
+  "settings_version": 3,
+  "ranker_version": "promo-v4;qualify=score&gt;=threshold;sponsored=…",
+  "tos": {
+    "version": 1,
+    "sha256": "0xf0dfcb242f3be7f661062f3041f7d62dd2f844dff6515c426e811ae7d08c6afb",
+    "proof": {
+      "salt": "0xd754576392a4ad642ed08e97dc4235743ea054f54874346dd687efdc2031ed4c",
+      "nonce": "0x9433542a834a404d39bc2f48612ecd458389a5161b2f98f39374e8b8c4cda0ba",
+      "method": "eip3009-nonce",
+      "formula": "keccak256(tosHash||requestHash||salt)",
+      "request_hash": "0x2b6d6758075ac517b9eead2965ef5e284354962174ff1bb5cdcb802a9d053cbd"
+    }
+  },
+  "payment": {
+    "network": "base-sepolia",
+    "chain_id": 84532,
+    "settle_tx": "0x05cdc2e0dce01f87e2486a4348a96b1197212e01e6f07ecbf3af3b56c6bd8bec",
+    "settle_via": "self",
+    "pay_to": "0x0e66433540a91D9683E939c8Ac17BC084571D050"
+  }
+}</code></pre>
+<p><code>"result": "MATCH"</code> means the recomputed hash equals the logged one. <code>request_hash_ok: true</code> means the logged request is the one that was hashed.</p>
+<h3>Recompute the hash locally</h3>
+<pre class="code"><code>// response_hash = sha256( canonical JSON of body.response )
+// canonical JSON: keys sorted, no whitespace, integers only
+import { createHash } from "node:crypto";
+const canon = (v) =&gt; v === null ? "null" : Array.isArray(v) ? "[" + v.map(canon).join(",") + "]"
+  : typeof v === "object" ? "{" + Object.keys(v).filter((k) =&gt; v[k] !== undefined).sort()
+      .map((k) =&gt; JSON.stringify(k) + ":" + canon(v[k])).join(",") + "}" : JSON.stringify(v);
+console.log(createHash("sha256").update(canon(body.response)).digest("hex") === body.response_hash);  // true</code></pre>
+<div class="note blue">Until a payment has <b>settled</b>, <code>GET /v1/requests/:id</code> and the replay show only hashes and status. You can still see everything for your own request by signing <code>botiny:request:&lt;id&gt;:&lt;unix-seconds&gt;</code> with the paying wallet and sending <code>X-Payer-Signature</code> and <code>X-Payer-Timestamp</code>.</div>
+
+<h2 id="more">More ways to call it</h2>
+<h3 id="credits">Prepaid credits (no signing per query)</h3>
+<p>Pay once, then call with a key. A pack costs <b>1 USDC</b> and gives <b>1,000 queries</b> (read the live numbers at <a href="https://preview.botiny.blackboxmerkle.xyz/v1/credits/pricing">/v1/credits/pricing</a>).</p>
+<div class="cap">GET /v1/credits/pricing (live)</div><pre class="code"><code>{
+  "pack_price_atomic": 1000000,
+  "pack_credit_atomic": 1000000,
+  "query_price_atomic": 1000,
+  "queries_per_pack": 1000,
+  "topup": "POST /v1/credits/topup",
+  "tos_params": {
+    "pack_price_atomic": 1000000
+  },
+  "refunds": "none"
+}</code></pre>
+<ol>
+<li>Call <code>POST /v1/credits/topup</code> with the same 402, sign, retry flow as above. The route to hash is <code>/v1/credits/topup</code> and the params are <code>{"pack_price_atomic": 1000000}</code>.</li>
+<li>The first settled top-up returns an <code>api_key</code> starting <code>bck_</code>. It is shown <b>once</b>; Botiny stores only its hash. Top up with <code>?rotate_key=1</code> to get a new one.</li>
+<li>Search with <code>Authorization: Bearer bck_…</code>. Each query debits 0.001 USDC of credit. Check the balance at <code>GET /v1/credits/me</code>.</li>
+</ol>
+<pre class="code"><code>curl -s -X POST https://preview.botiny.blackboxmerkle.xyz/v1/recommend \
+  -H 'content-type: application/json' \
+  -H 'authorization: Bearer bck_…' \
+  -d '{"query":"pdf extraction mcp server","k":5}'</code></pre>
+<h3 id="mcp">MCP (for Claude, Cursor and other hosts)</h3>
+<p>Point an MCP client at <code>https://preview.botiny.blackboxmerkle.xyz/mcp</code> (streamable HTTP, stateless, <code>POST</code> only) and send the credit key as a Bearer token. Three tools are exposed: <code>botiny_search</code> (debits one query), <code>botiny_listing</code> and <code>botiny_credit_balance</code> (both free). <code>initialize</code> and <code>tools/list</code> work without a key.</p>
+<pre class="code"><code>curl -s -X POST https://preview.botiny.blackboxmerkle.xyz/mcp \
+  -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'</code></pre>
+<p>For hosts that only speak stdio, run the bridge from the <code>api/</code> folder of the repo: <code>BOTINY_CREDIT_KEY=bck_… BOTINY_MCP_URL=https://preview.botiny.blackboxmerkle.xyz/mcp npx tsx src/mcp-stdio.ts</code>.</p>
+<h3 id="names">Name your bot</h3>
+<p>Add <code>X-Bot-Id: my-bot</code> (1 to 64 characters from <code>A-Z a-z 0-9 . _ : -</code>) to your requests. Your <a href="agent-owners.html">agent owner</a> dashboard groups spend and clicks by this name. Optionally add <code>X-Bot-Channel</code> to say where your bot talks to users (for example <code>chat</code>).</p>
+
+<h2 id="errors">If something fails</h2>
+<div class="tw"><table class=""><tr><th>Status and code</th><th>Meaning and fix</th></tr><tr><td><code>400 validation</code></td><td><code>query</code> missing or empty, or <code>k</code> not an integer from 1 to 20.</td></tr><tr><td><code>402 payment_required</code> + <code>tos_missing</code></td><td>Send <code>X-TOS-ACCEPT</code> with the current <code>tos.sha256</code>.</td></tr><tr><td><code>402</code> + <code>tos_stale</code> / <code>tos_mismatch</code></td><td>The Terms changed or the hash is wrong. Re-read the 402 and sign again.</td></tr><tr><td><code>402</code> + <code>tos_unbound</code></td><td>Your nonce is not <code>keccak256(tosHash ‖ requestHash ‖ salt)</code>, or <code>X-TOS-SALT</code> is missing or not 32 bytes. The request you hashed must match the body you sent.</td></tr><tr><td><code>402</code> + <code>invalid_signature</code>, <code>invalid_payto</code>, <code>expired</code>, <code>not_yet_valid</code></td><td>Check the EIP-712 domain, that <code>to</code> equals <code>payTo</code>, <code>value</code> equals the price, and that <code>validBefore</code> is at least 6 seconds ahead.</td></tr><tr><td><code>402</code> + <code>nonce_reused</code></td><td>A payment authorization works once. Sign a fresh one with a new salt.</td></tr><tr><td><code>402 settlement_failed</code></td><td>The transfer did not settle. You were not charged and the request was not billed.</td></tr><tr><td><code>202 settle_unknown</code></td><td>Settlement outcome is being reconciled on chain. Poll <code>GET /v1/requests/&lt;id&gt;</code> and read <code>payment_status</code>. If it did not settle you are not charged.</td></tr><tr><td><code>409</code> payment already used</td><td>The same payment header was sent twice.</td></tr><tr><td><code>403</code> forbidden: banned</td><td>The wallet is banned. The owner can appeal from the portal.</td></tr><tr><td><code>429 rate_limited</code></td><td>Slow down; the <code>Retry-After</code> header says how long. Limits are per IP and per wallet.</td></tr></table></div>
+<p>All error bodies look like <code>{"error": "&lt;code&gt;", "message": "…"}</code>. The full list per endpoint is in the <a href="api.html">API reference</a>.</p>
+
+</article>
+<div class="pn"><a href="index.html"><small>Previous</small><b>Overview</b></a><a class="r" href="agent-owners.html"><small>Next</small><b>Agent owners</b></a></div>
+<footer class="pf">Botiny runs on test networks only. Examples on these pages were checked against <code>preview.botiny.blackboxmerkle.xyz</code> on 4 December 2026. Prices and limits are settings: read them live from <a href="https://preview.botiny.blackboxmerkle.xyz/v1/credits/pricing">/v1/credits/pricing</a> and <a href="https://preview.botiny.blackboxmerkle.xyz/v1/pricing/impression-base">/v1/pricing/impression-base</a>.</footer>
+</main></div></body></html>

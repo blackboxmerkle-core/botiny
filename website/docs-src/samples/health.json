@@ -1,0 +1,15 @@
+{
+  "ok": true,
+  "payment_mode": "x402",
+  "network": "base-sepolia",
+  "settlement": "own-facilitator",
+  "chains": [
+    {
+      "network": "base-sepolia",
+      "caip2": "eip155:84532",
+      "settle_via": "self"
+    }
+  ],
+  "pay_to": "0x0e66433540a91D9683E939c8Ac17BC084571D050",
+  "relayer": "0x7A21956f3bD1821229ba3EA40e82056f1CA16e24"
+}

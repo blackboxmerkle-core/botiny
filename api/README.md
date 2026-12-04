@@ -30,7 +30,7 @@ Env (from `.env`, git-ignored; start from `.env.example` if present):
 - `DASHBOARD_USER` / `DASHBOARD_PASSWORD` — basic auth; the dashboard fails closed if the password is unset
 - `RELAYER_PRIVATE_KEY` / `RELAYER_ADDRESS` — settlement relayer; never the payer key
 - `FACILITATOR_FALLBACK=1` — while the relayer has no test gas, Base Sepolia settlement can go through x402.org; verification stays local
-- `PORTAL_APP_DIR` — portal static files (default is a sibling `botiny-brand/portal-app` directory, outside this repo)
+- `PORTAL_APP_DIR` — portal static files (default is this repo's `portal-app/` directory)
 - `CLICK_ATTEST_CONTRACT`, `ATTEST_PRIVATE_KEY` — optional; attestation stays off and writes nothing to the outbox when unset
 - Click signing: `CLICK_SIGNING_KEY_JWK`, `CLICK_KID`, `CLICK_KEY_SECRET`. If no signing key is configured, links are still issued, all tracking-only, with a per-process ephemeral key.
 

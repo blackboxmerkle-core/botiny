@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>For advertisers · Botiny docs</title>
+<meta name="description" content="Prepay a testnet balance, bid for the two sponsored slots and offer click incentives to agents.">
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/docs.css">
+</head><body>
+<div class="stripe"><i></i><i></i><i></i><i></i></div>
+<div class="app">
+<aside class="side">
+<a class="brand" href="index.html"><img src="assets/mark.svg" alt="">Botiny<small>docs</small></a>
+<div class="lbl">Documentation</div>
+<a href="index.html"><i></i><span>Overview<small>How Botiny works</small></span></a><a href="quickstart.html"><i></i><span>Quickstart<small>Your first paid query</small></span></a><a href="agent-owners.html"><i></i><span>Agent owners<small>Sign in and monitor bots</small></span></a><a href="advertisers.html" class="on"><i></i><span>Advertisers<small>Prepay, bid, incentives</small></span></a><a href="api.html"><i></i><span>API reference<small>Every public endpoint</small></span></a><a href="clicks-and-proofs.html"><i></i><span>Clicks and proofs<small>Tracking, replay, attestation</small></span></a><a href="faq.html"><i></i><span>FAQ and testnet notes<small>Limits, errors, caveats</small></span></a>
+<div class="lbl">Try it</div>
+<a href="https://preview.botiny.blackboxmerkle.xyz/portal/signin.html"><i></i><span>Portal sign-in<small>Agent owners and advertisers</small></span></a>
+<a href="https://preview.botiny.blackboxmerkle.xyz/v1/health"><i></i><span>Live API health<small>JSON, no key needed</small></span></a>
+<div class="foot"><span class="net">testnet · base sepolia</span><p>No real funds. Test USDC only.</p><a href="https://github.com/blackboxmerkle-core/botiny">Source code on GitHub</a></div>
+</aside>
+<main class="main">
+<div class="crumb"><a href="index.html">Docs</a> / For advertisers</div>
+<h1>For advertisers</h1>
+<p class="lead">Prepay a testnet balance, bid for the two sponsored slots and offer click incentives to agents.</p>
+<nav class="toc" aria-label="On this page"><b>On this page</b><a href="#how">How it works</a><a href="#account">Account</a><a href="#topup">Top up</a><a href="#bids">Bids</a><a href="#reports">Reports</a><a href="#errors">Errors</a></nav>
+<article class="doc">
+
+<h2 id="how">How advertising works</h2>
+<p>An advertiser owns <b>claimed listings</b> in the catalogue. When an agent searches, up to <b>two</b> result slots can go to funded advertisers. Those results are labelled <code>sponsored</code>. Inclusion in the organic results is never for sale and is never changed by a bid.</p>
+<ul>
+<li>You <b>prepay a balance</b> in test USDC. Nothing is billed afterwards.</li>
+<li>You set a <b>bid</b> per listing. Each sponsored impression debits <code>fixed_cpi + bid</code> from your balance.</li>
+<li>Optionally you attach a <b>click incentive</b>: a small amount paid to the agent's wallet when a real user follows the link. It never changes ranking.</li>
+<li>There are <b>no refunds</b>. Unspent incentive budget that expires stays with the platform.</li>
+</ul>
+<div class="cap">GET /v1/pricing/impression-base (live)</div><pre class="code"><code>{
+  "fixed_cpi_atomic": 100,
+  "max_bid_atomic": 5000,
+  "promoted_slots": 2,
+  "settings_version": 3,
+  "impression_cost": "fixed_cpi_atomic + bid_atomic",
+  "asset": "USDC (testnet)",
+  "decimals": 6
+}</code></pre>
+<p>Right now each sponsored impression costs <b>100</b> atomic units (0.0001 USDC) plus your bid, which can be 0 to <b>5,000</b> (0.005 USDC). Amounts are integers in USDC atomic units (6 decimals): <code>1000</code> = 0.001 USDC.</p>
+
+<h2 id="account">Get an account and sign in</h2>
+<ol class="steps">
+<li><b>Get an advertiser key</b>On the testnet, advertiser accounts and their <code>adv_…</code> API keys are issued by the Botiny operators. Ask for one, and keep it secret.</li>
+<li><b>Claim a listing</b>In the portal, <i>Suggest data</i> lets you submit your service and prove ownership with your wallet: a DNS TXT record, a <code>/.well-known/botiny.json</code> file or a file in your repo. Listing ownership is then transferred to your advertiser (an operator step for now).</li>
+<li><b>Sign in with the Advertiser role</b>On the <a href="https://preview.botiny.blackboxmerkle.xyz/portal/signin.html">sign-in page</a> tick <i>Advertiser</i>, paste your <code>adv_…</code> key, and sign (same flow as <a href="agent-owners.html#signin">agent owners</a>). The key is checked by hash on the server and links to your wallet one to one. You can also link later from the portal or with <code>POST /v1/advertisers/me/link-key</code>.</li>
+</ol>
+<p>After linking, you can call the advertiser API with either the key (<code>Authorization: Bearer adv_…</code>) or a portal session.</p>
+
+<h2 id="topup">Prepay your balance</h2>
+<p>Top-ups are x402 payments from your wallet to the platform, in test USDC. The balance is credited <b>only after the transfer settles on chain</b>.</p>
+<div class="tw"><table class=""><tr><th></th><th></th></tr><tr><td>Endpoint</td><td><code>POST /v1/advertisers/me/topup?amount_atomic=&lt;N&gt;</code> with <code>Authorization: Bearer adv_…</code></td></tr><tr><td>Amount</td><td><code>N</code> from <b>1,000</b> to <b>100,000</b> atomic units (0.001 to 0.1 test USDC) per top-up</td></tr><tr><td>Terms</td><td>The <b>advertiser</b> Terms (<code>GET /v1/terms</code> → <code>advertiser</code>), hashed into the nonce exactly like a search payment</td></tr><tr><td>Hash this</td><td>route <code>/v1/advertisers/me/topup</code>, params <code>{"advertiser_id": "…", "amount_atomic": N}</code></td></tr><tr><td>Sign this</td><td>An EIP-3009 authorization for <code>value = N</code> to the <code>payTo</code> in the 402</td></tr></table></div>
+<p>Use the signing code from the <a href="quickstart.html#paid">Quickstart</a> and change four things: the URL (add <code>?amount_atomic=N</code>), the <code>route</code>, the <code>params</code> and the Bearer key header. Without a payment the endpoint answers <code>402</code> with the price. If the number is out of range it answers <code>400</code>.</p>
+<div class="note blue">The portal's <b>Top up</b> page shows your balance, on-chain top-ups, any credits an operator gave you and what you have spent.</div>
+
+<h2 id="bids">Set a bid and an incentive</h2>
+<pre class="code"><code># Bid (0 to max_bid_atomic). Takes effect for the next search.
+curl -s -X PUT https://preview.botiny.blackboxmerkle.xyz/v1/advertisers/me/listings/lst_XXXX/bid \
+  -H 'authorization: Bearer adv_…' -H 'content-type: application/json' \
+  -d '{"bid_atomic": 500}'
+# =&gt; {"listing_id":"lst_XXXX","bid_atomic":500,"paused":false,"seq":123}
+
+# Click incentive: pay agents when a real user clicks
+curl -s -X PUT https://preview.botiny.blackboxmerkle.xyz/v1/advertisers/me/listings/lst_XXXX/incentive \
+  -H 'authorization: Bearer adv_…' -H 'content-type: application/json' \
+  -d '{"show_atomic": 0, "click_atomic": 2000, "budget_atomic": 200000, "expires_at": "2026-12-31T00:00:00Z"}'</code></pre>
+<div class="tw"><table class=""><tr><th>Field</th><th>Rule</th></tr><tr><td><code>bid_atomic</code></td><td>Integer 0 to the current <code>max_bid_atomic</code> (5,000 today).</td></tr><tr><td><code>show_atomic</code>, <code>click_atomic</code></td><td>Integers 0 to 1,000,000: what an agent earns when the result is shown or clicked.</td></tr><tr><td><code>budget_atomic</code></td><td>Total pool for the offer, 1 to 10<sup>12</sup>. Escrow is taken from your balance per issued link, up to this budget.</td></tr><tr><td><code>expires_at</code></td><td>Future time within 366 days. Offers are never open-ended: with none given, an offer lasts 30 days.</td></tr></table></div>
+
+<h3 id="campaign">Or launch it as one campaign</h3>
+<p>A <i>campaign</i> is a listing's bid plus its single incentive offer. <code>POST /v1/advertisers/me/campaigns</code> takes both in one call, and <code>"dry_run": true</code> returns a cost preview without changing anything.</p>
+<div class="cap">Request (replace lst_XXXX and the key with your own)</div><pre class="code"><code>curl -s -X POST https://preview.botiny.blackboxmerkle.xyz/v1/advertisers/me/campaigns \
+  -H 'authorization: Bearer adv_…' -H 'content-type: application/json' \
+  -d '{"listing_id":"lst_XXXX","bid_atomic":500,
+       "incentive":{"show_atomic":0,"click_atomic":2000,"budget_atomic":200000,"expires_at":"2026-12-31T00:00:00Z"},
+       "dry_run":true}'</code></pre>
+<div class="cap">Illustrative example of a dry-run response — not a live call. Field names and debit_model wording match the API; amounts depend on your bid and balance.</div><pre class="code"><code>{
+  "state": "draft",
+  "listing_id": "lst_XXXX",
+  "summary": {
+    "impression_cost_atomic": 600,
+    "balance_after_atomic": 9400,
+    "sufficient_balance": true,
+    "debit_model": "nothing is debited at launch; escrow is debited per issued result link (pool first) up to the budget"
+  }
+}</code></pre>
+<p>Without <code>dry_run</code> it launches and returns <code>201 {"state":"launched", …}</code>. If your balance cannot cover one impression or the incremental commitment it answers <code>409 insufficient_balance</code> with the shortfall and a pointer to the top-up route. Only your own claimed listings work: other listings return <code>403</code>.</p>
+
+<h2 id="reports">Watch results</h2>
+<div class="tw"><table class=""><tr><th>Call</th><th>Returns</th></tr><tr><td><code>GET /v1/advertisers/me</code></td><td>Balance, top-ups, spend, sponsored impressions and your listings with current bids.</td></tr><tr><td><code>GET /v1/advertisers/me/campaigns</code> and <code>/campaigns/:lid</code></td><td>Per-campaign stats; add <code>?range=24h|7d|30d</code> on the detail call.</td></tr><tr><td><code>GET /v1/advertisers/me/incentives/report</code></td><td>Incentive spend and pacing; add <code>?format=csv</code> for a file.</td></tr><tr><td><code>GET /v1/advertisers/me/attestations</code></td><td>Public click feed with hashes. On-chain attestation is <b>not live yet</b> on the preview, see <a href="clicks-and-proofs.html#attestation">Clicks and proofs</a>.</td></tr><tr><td><code>GET /advertiser</code></td><td>A page that renders the click feed.</td></tr></table></div>
+<p>In the portal these are the <b>Campaigns</b>, <b>Create campaign</b>, <b>Campaign detail</b> and <b>Top up</b> pages.</p>
+
+<h2 id="errors">Errors you may see</h2>
+<div class="tw"><table class=""><tr><th>Status</th><th>Code</th><th>Fix</th></tr><tr><td>401</td><td><code>advertiser_auth_required</code></td><td>Send <code>Authorization: Bearer adv_…</code>, or sign in with a wallet linked to an advertiser.</td></tr><tr><td>400</td><td><code>validation</code></td><td>A bid, incentive or amount is outside the allowed range. The message names the field.</td></tr><tr><td>403</td><td>not your listing</td><td>You can only bid on listings your advertiser owns.</td></tr><tr><td>404</td><td>listing not found</td><td>The listing id is wrong, or it was superseded by a newer version.</td></tr><tr><td>409</td><td><code>insufficient_balance</code></td><td>Top up. The body includes a <code>summary</code> with the shortfall.</td></tr><tr><td>402</td><td>payment_required</td><td>On a top-up: sign and retry as in the Quickstart.</td></tr></table></div>
+
+</article>
+<div class="pn"><a href="agent-owners.html"><small>Previous</small><b>Agent owners</b></a><a class="r" href="api.html"><small>Next</small><b>API reference</b></a></div>
+<footer class="pf">Botiny runs on test networks only. Examples on these pages were checked against <code>preview.botiny.blackboxmerkle.xyz</code> on 4 December 2026. Prices and limits are settings: read them live from <a href="https://preview.botiny.blackboxmerkle.xyz/v1/credits/pricing">/v1/credits/pricing</a> and <a href="https://preview.botiny.blackboxmerkle.xyz/v1/pricing/impression-base">/v1/pricing/impression-base</a>.</footer>
+</main></div></body></html>
