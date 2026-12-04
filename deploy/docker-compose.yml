@@ -5,13 +5,13 @@ services:
     image: pgvector/pgvector:pg17
     restart: unless-stopped
     environment:
-      POSTGRES_USER: bot
+      POSTGRES_USER: agent
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: botiny
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U bot -d botiny"]
+      test: ["CMD-SHELL", "pg_isready -U agent -d botiny"]
       interval: 5s
       timeout: 5s
       retries: 30
@@ -24,7 +24,7 @@ services:
     env_file:
       - /home/botiny/botiny/.env
     environment:
-      DATABASE_URL: postgres://bot:${POSTGRES_PASSWORD}@postgres:5432/botiny
+      DATABASE_URL: postgres://agent:${POSTGRES_PASSWORD}@postgres:5432/botiny
       API_HOST: 0.0.0.0
       PORT: "8402"
       NODE_ENV: production
@@ -45,7 +45,7 @@ services:
     env_file:
       - /home/botiny/botiny/.env
     environment:
-      DATABASE_URL: postgres://bot:${POSTGRES_PASSWORD}@postgres:5432/botiny
+      DATABASE_URL: postgres://agent:${POSTGRES_PASSWORD}@postgres:5432/botiny
       NODE_ENV: production
     healthcheck:
       disable: true
@@ -79,7 +79,8 @@ services:
     image: botiny-api:local
     restart: unless-stopped
     working_dir: /app/api
-    command: ["npx", "tsx", "scripts/sim-agents.ts"]
+    # a container restart leaves a stale logs/sim.pid behind, so clear it before starting
+    command: ["sh", "-c", "rm -f logs/sim.pid && exec npx tsx scripts/sim-agents.ts"]
     env_file:
       - /home/botiny/botiny/sim.env
     environment:

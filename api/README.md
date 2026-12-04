@@ -7,7 +7,7 @@ The npm package name is `botiny-api`. Run all commands from this directory.
 ## Run
 
 ```bash
-# Postgres 17 + pgvector; database botiny, role bot/bot. Tests use botiny_test.
+# Postgres 17 + pgvector; database botiny, role agent/agent. Tests use botiny_test.
 npm install
 npm run seed                 # 31 listings from db/seed-catalogue.json
 PAYMENT_MODE=mock npm start  # :8402 (mock is also the default if .env is absent)
@@ -21,7 +21,7 @@ The process binds to loopback only (`API_HOST`, default `127.0.0.1,::1`). It is 
 
 Env (from `.env`, git-ignored; start from `.env.example` if present):
 
-- `DATABASE_URL` — default `postgres://bot:bot@localhost:5432/botiny`
+- `DATABASE_URL` — default `postgres://agent:agent@localhost:5432/botiny`
 - `PORT` — default 8402
 - `PAYMENT_MODE` — `mock` or `x402`
 - `PAY_TO_ADDRESS` — required for x402

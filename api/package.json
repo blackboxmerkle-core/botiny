@@ -6,7 +6,7 @@
   "scripts": {
     "start": "tsx --env-file=.env src/server.ts",
     "seed": "tsx src/seed.ts",
-    "test": "DATABASE_URL=postgres://bot:bot@localhost:5432/botiny_test PAYMENT_MODE=mock tsx --test --test-concurrency=1 test/*.test.ts",
+    "test": "DATABASE_URL=postgres://agent:agent@localhost:5432/botiny_test PAYMENT_MODE=mock tsx --test --test-concurrency=1 test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "start:mock": "PAYMENT_MODE=mock tsx src/server.ts",
     "pay:balance": "tsx scripts/payer-balance.ts",

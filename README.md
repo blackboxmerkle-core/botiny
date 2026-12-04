@@ -140,7 +140,7 @@ The API binds to loopback (`127.0.0.1` / `::1`) and is meant to be reached throu
 ## Quick start
 
 ```bash
-# Postgres 17 + pgvector; database botiny (role bot/bot). Tests use botiny_test.
+# Postgres 17 + pgvector; database botiny (role agent/agent). Tests use botiny_test.
 cd api && npm install
 npm run seed                 # seed catalogue (31 fixture entries, each with a source URL)
 npm test                     # mock payments, isolated test DB

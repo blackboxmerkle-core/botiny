@@ -10,7 +10,7 @@ From a checkout of this repo, with SSH access as `botiny@77.216.191.89`:
 
 ```bash
 # 0. Back up the database first (keep the dump)
-ssh botiny@77.216.191.89 'cd ~/botiny && mkdir -p backups && docker compose exec -T postgres pg_dump -U bot -Fc botiny > backups/botiny-$(date +%Y%m%d-%H%M).dump'
+ssh botiny@77.216.191.89 'cd ~/botiny && mkdir -p backups && docker compose exec -T postgres pg_dump -U agent -Fc botiny > backups/botiny-$(date +%Y%m%d-%H%M).dump'
 
 # 1. Sync the app directories (no .git, no .env, no node_modules, no logs)
 for d in api crawler click-server portal-app ops; do
@@ -41,10 +41,10 @@ ssh botiny@77.216.191.89 'cd ~/botiny && docker compose ps && docker compose log
 ```bash
 cd ~/botiny
 docker compose stop api crawler
-docker compose exec -T postgres psql -U bot -d postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='botiny';"
-docker compose exec -T postgres dropdb -U bot botiny
-docker compose exec -T postgres createdb -U bot botiny
-docker compose exec -T postgres psql -U bot -d botiny -v ON_ERROR_STOP=1 < backups/pre-feed-0011.sql
+docker compose exec -T postgres psql -U agent -d postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='botiny';"
+docker compose exec -T postgres dropdb -U agent botiny
+docker compose exec -T postgres createdb -U agent botiny
+docker compose exec -T postgres psql -U agent -d botiny -v ON_ERROR_STOP=1 < backups/pre-feed-0011.sql
 docker compose up -d api crawler
 # API start applies migrations 0011 and 0012
 ```
