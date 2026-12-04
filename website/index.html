@@ -4,6 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Botiny | AI Search Monetization Platform</title>
+    <!-- One-line switch for the public testnet host. applyBotinyLinks() rewrites [data-botiny-path] hrefs from this. -->
+    <script>
+        window.BOTINY_API_BASE = "https://preview.botiny.blackboxmerkle.xyz";
+    </script>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="icon" href="/favicon.ico" sizes="any">
     <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
@@ -124,8 +128,11 @@
             </nav>
 
             <!-- CTA Button -->
-            <div class="hidden sm:flex items-center space-x-4">
-                <a href="#waitlist" class="px-5 py-2.5 rounded-full bg-botiny-blue hover:bg-blue-600 text-white font-medium text-sm transition-all duration-200 transform hover:scale-105 shadow-lg shadow-blue-500/25">
+            <div class="hidden sm:flex items-center space-x-3">
+                <a href="https://preview.botiny.blackboxmerkle.xyz/portal/signin.html" data-botiny-path="/portal/signin.html" target="_blank" rel="noopener noreferrer" class="px-5 py-2.5 rounded-full bg-botiny-blue hover:bg-blue-600 text-white font-medium text-sm transition-all duration-200 transform hover:scale-105 shadow-lg shadow-blue-500/25">
+                    Open testnet
+                </a>
+                <a href="#waitlist" class="px-5 py-2.5 rounded-full border border-white/20 hover:border-white/40 text-white font-medium text-sm transition-all duration-200">
                     Join Waitlist
                 </a>
             </div>
@@ -143,7 +150,8 @@
             <a href="#how-it-flows" class="block text-gray-300 hover:text-white py-2">How It Flows</a>
             <a href="#revenue-split" class="block text-gray-300 hover:text-white py-2">Revenue Split</a>
             <a href="#why-we-win" class="block text-gray-300 hover:text-white py-2">Why We Win</a>
-            <a href="#waitlist" class="block w-full text-center py-3 rounded-full bg-botiny-blue text-white font-medium">Join Waitlist</a>
+            <a href="https://preview.botiny.blackboxmerkle.xyz/portal/signin.html" data-botiny-path="/portal/signin.html" target="_blank" rel="noopener noreferrer" class="block w-full text-center py-3 rounded-full bg-botiny-blue text-white font-medium">Open testnet</a>
+            <a href="#waitlist" class="block w-full text-center py-3 rounded-full border border-white/20 text-white font-medium">Join Waitlist</a>
         </div>
     </header>
 
@@ -157,7 +165,7 @@
             <!-- Badge -->
             <div class="inline-flex items-center space-x-2 px-4 py-2 rounded-full glass-card border-white/10 mb-8 animate-fade-in">
                 <span class="w-2 h-2 rounded-full bg-botiny-green animate-pulse"></span>
-                <span class="text-xs sm:text-sm font-medium text-gray-300">The First AI Search Monetization Layer</span>
+                <span class="text-xs sm:text-sm font-medium text-gray-300">Testnet is live on Base Sepolia — no real funds</span>
             </div>
 
             <!-- Main Headline -->
@@ -186,6 +194,11 @@
                     <i class="fa-solid fa-circle-check"></i>
                     <span>You're on the list! Position #<span class="waitlist-pos">4,892</span></span>
                 </div>
+                <p class="mt-4 text-sm text-gray-400">
+                    Or try it now:
+                    <a href="https://preview.botiny.blackboxmerkle.xyz/portal/signin.html" data-botiny-path="/portal/signin.html" target="_blank" rel="noopener noreferrer" class="text-white font-medium underline decoration-botiny-blue/60 decoration-2 hover:decoration-botiny-blue">sign in to the testnet portal</a>
+                    with your wallet.
+                </p>
             </div>
 
             <!-- Stats Ticker / Highlight Cards -->
@@ -587,6 +600,8 @@
                     </h2>
                     <p class="text-gray-400 text-sm">
                         Be among the first AI builders or advertisers to access the intent-monetization network.
+                        The testnet is already up:
+                        <a href="https://preview.botiny.blackboxmerkle.xyz/portal/signin.html" data-botiny-path="/portal/signin.html" target="_blank" rel="noopener noreferrer" class="text-white font-medium underline decoration-botiny-blue/60 decoration-2 hover:decoration-botiny-blue">open the portal</a>.
                 <form id="main-waitlist-form" action="https://api.web3forms.com/submit" method="POST" onsubmit="handleWaitlistSubmit(event, 'main')" class="space-y-6">
                     <input type="hidden" name="access_key" value="df2c4a55-ce12-496b-adb6-ccc3bf0b77e1">
                     <input type="hidden" name="subject" value="New Botiny Ecosystem Waitlist Submission">
@@ -680,6 +695,16 @@
                     <span class="font-display font-bold text-lg text-white">Botiny</span>
                 </div>
 
+                <!-- Service links (hrefs rewritten from BOTINY_API_BASE) -->
+                <nav class="flex flex-wrap justify-center gap-x-5 gap-y-2 text-xs text-gray-400" aria-label="Testnet">
+                    <a href="https://preview.botiny.blackboxmerkle.xyz/portal/signin.html" data-botiny-path="/portal/signin.html" target="_blank" rel="noopener noreferrer" class="hover:text-white transition-colors">Portal sign-in</a>
+                    <a href="https://preview.botiny.blackboxmerkle.xyz/dashboard/" data-botiny-path="/dashboard/" target="_blank" rel="noopener noreferrer" class="hover:text-white transition-colors">Dashboard</a>
+                    <a href="https://preview.botiny.blackboxmerkle.xyz/v1/health" data-botiny-path="/v1/health" target="_blank" rel="noopener noreferrer" class="hover:text-white transition-colors">API</a>
+                    <a href="https://preview.botiny.blackboxmerkle.xyz/mcp" data-botiny-path="/mcp" target="_blank" rel="noopener noreferrer" class="hover:text-white transition-colors" title="MCP JSON-RPC endpoint (POST)">MCP</a>
+                    <a href="https://preview.botiny.blackboxmerkle.xyz/v1/terms" data-botiny-path="/v1/terms" target="_blank" rel="noopener noreferrer" class="hover:text-white transition-colors">Terms</a>
+                    <a href="https://preview.botiny.blackboxmerkle.xyz/v1/recommend" data-botiny-path="/v1/recommend" target="_blank" rel="noopener noreferrer" class="hover:text-white transition-colors" title="x402 search endpoint (POST)">x402 search</a>
+                </nav>
+
                 <!-- Footer Text -->
                 <p class="text-xs text-gray-500">
                     &copy; 2026 Botiny Technologies Inc. All rights reserved. Order to AI search monetisation.
@@ -701,6 +726,17 @@
 
     <!-- Interactive Logic Scripts -->
     <script>
+        // Rewrite testnet links from the single BOTINY_API_BASE constant in <head>.
+        function botinyUrl(path) {
+            return String(window.BOTINY_API_BASE || "").replace(/\/$/, "") + path;
+        }
+        function applyBotinyLinks() {
+            document.querySelectorAll("[data-botiny-path]").forEach((el) => {
+                el.setAttribute("href", botinyUrl(el.getAttribute("data-botiny-path") || "/"));
+            });
+        }
+        applyBotinyLinks();
+
         // Mobile Menu Toggle Logic
         const menuBtn = document.getElementById('mobile-menu-btn');
         const mobileMenu = document.getElementById('mobile-menu');
