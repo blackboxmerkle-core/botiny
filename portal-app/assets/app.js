@@ -114,14 +114,16 @@ function needAdv(m) { if (!isAdv()) { m.innerHTML += empty('Advertiser access ne
 const PAGES = {};
 
 PAGES.signin = async () => {
-  const l = $('.auth .l > div'); const r = $('.auth .r > div');
-  l.innerHTML = `<span class="net">testnet</span><h1 style="font-size:34px;margin:14px 0 8px">Sign in with Ethereum</h1><p class="sub mb">Sign an EIP-4361 message. No passwords, no transaction, no gas.</p>
-  <label>Roles requested</label><div class="grid g2 mb"><label class="role on"><input type="checkbox" id="r-bot" checked disabled style="width:auto"> <b>Agent owner</b><p>Always included.</p></label><label class="role"><input type="checkbox" id="r-adv" style="width:auto"> <b>Advertiser</b><p>Needs a linked advertiser wallet or API key.</p></label></div>
+  const l = $('#signin-copy') || $('.auth .l > div:last-of-type');
+  const r = $('#signin-preview') || $('.auth .r > div:last-of-type');
+  l.innerHTML = `<span class="net">testnet · base-sepolia</span><h1 style="font-size:34px;margin:14px 0 8px">Sign in with Ethereum</h1><p class="sub mb">No passwords, no accounts. Sign a message (EIP-4361) with the wallet that owns your agents or funds your campaigns. Signing is free and sends no transaction.</p>
+  <label>I'm signing in as</label><div class="grid g2 mb"><label class="role on"><input type="checkbox" id="r-bot" checked disabled> <b>Agent owner</b><p>See agents by wallet, spend, clicks and incentive earnings. Always included.</p></label><label class="role"><input type="checkbox" id="r-adv"> <b>Advertiser</b><p>Needs a linked advertiser wallet or API key.</p></label></div>
   <div class="field" id="keyrow" style="display:none"><label>Advertiser API key (optional, links on sign-in)</label><input id="apikey" class="mono" placeholder="adv_…" autocomplete="off"><div class="hint">Checked by hash server-side; never stored in this browser.</div></div>
   <button class="btn" id="connect">Connect browser wallet &amp; sign</button>
-  <div class="note mt"><b>EOA wallets only for now.</b> Smart-contract wallets (e.g. Coinbase Smart Wallet, Safe, ERC-1271 / ERC-6492 signatures) can't sign in yet. Use an externally owned account (MetaMask, Rabby, Coinbase Wallet in EOA mode…).</div>
+  <div class="note mt"><b>EOA wallets only for now.</b> Smart-contract wallets (for example Coinbase Smart Wallet, Safe, or ERC-1271 / ERC-6492 signatures) can't sign in yet. Use an externally owned account such as MetaMask, Rabby, or Coinbase Wallet in EOA mode.</div>
   <div id="out" class="mt"></div>
-  <details class="card mt" id="link"><summary style="cursor:pointer;font-weight:600">Already signed in? Link an advertiser API key</summary><div class="mt row"><input id="lk" class="mono" placeholder="adv_…" style="flex:1"><button class="btn ghost sm" id="lkbtn">Link</button></div><div id="lkout"></div></details>`;
+  <details class="card mt" id="link"><summary style="cursor:pointer;font-weight:600">Already signed in? Link an advertiser API key</summary><div class="mt row"><input id="lk" class="mono" placeholder="adv_…" style="flex:1"><button class="btn ghost sm" id="lkbtn">Link</button></div><div id="lkout"></div></details>
+  <p class="muted mt" style="font-size:12px">By signing you agree to the portal terms. <a href="../docs/" style="color:var(--blue)">Read the docs</a>.</p>`;
   r.innerHTML = `<div class="card"><div class="row sp mb"><b>Message to sign</b><span class="muted" id="nn">fetching nonce…</span></div><pre id="msg">—</pre></div>`;
   $('#r-adv').onchange = e => { $('#keyrow').style.display = e.target.checked ? '' : 'none'; e.target.closest('.role').classList.toggle('on', e.target.checked); };
   let nonce;

@@ -46,3 +46,8 @@ pre{background:var(--ink);color:#E6E9EF;border-radius:12px;padding:16px;font:12p
 @media(max-width:900px){.app{grid-template-columns:1fr}.side{display:none}.mob-nav{display:flex;align-items:center;justify-content:space-between;background:#fff;border-bottom:1px solid var(--line);padding:12px 16px;position:sticky;top:0;z-index:5}.mob-nav .brand{padding:0}
 .main{padding:18px 16px 40px}.g2,.g3,.g21{grid-template-columns:1fr}.g4{grid-template-columns:1fr 1fr}.top{flex-direction:column;align-items:flex-start}.auth{grid-template-columns:1fr}.auth .r{display:none}.auth .l{padding:28px 20px}h1{font-size:24px}}
 @media(min-width:901px){.app{background:linear-gradient(90deg,#fff 239px,var(--line) 239px,var(--line) 240px,var(--soft) 240px)}}
+.signin-head{display:flex;align-items:center;justify-content:space-between;padding:0 0 40px}
+.role input{width:auto;margin:0 8px 0 0;vertical-align:middle;accent-color:var(--blue)}
+#signin-copy,#signin-preview{max-width:440px;width:100%}
+#signin-copy #connect{width:100%;justify-content:center}
+#signin-copy .note,#signin-copy details.card{width:100%;max-width:100%}
