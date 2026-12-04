@@ -1,4 +1,4 @@
--- Bot-service crawler schema (shares the api Postgres database). Idempotent.
+-- Agent-service crawler schema (shares the api Postgres database). Idempotent.
 CREATE TABLE IF NOT EXISTS crawl_sources (
   source_id     TEXT PRIMARY KEY,
   name          TEXT NOT NULL,

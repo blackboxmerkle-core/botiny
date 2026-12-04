@@ -32,11 +32,11 @@ export const STATUS_NAME: Record<number, string> = { 1: "paid", 2: "filtered", 3
 export const REASONS: Record<string, number> = {
   none: 0, unfurler: 1, prefetch: 1, head: 1, range: 1, crawler_ua: 2, no_ua: 2, signed_agent: 2, headless: 3, datacenter_ip: 4,
   odd_accept: 5, missing_sec_fetch: 5, cf_bot_score: 5, too_fast_after_issue: 6, burst: 7, expired: 8, self_click: 9,
-  token_already_paid: 10, user_listing_24h: 11, user_daily_cap: 12, set_click_cap: 13, bot_rate_review: 14, clawback: 15, other: 99,
+  token_already_paid: 10, user_listing_24h: 11, user_daily_cap: 12, set_click_cap: 13, agent_rate_review: 14, clawback: 15, other: 99,
 };
-export const REASON_NAME: Record<number, string> = { 0: "none", 1: "link preview / prefetch", 2: "crawler / declared bot", 3: "headless browser", 4: "data-centre IP",
+export const REASON_NAME: Record<number, string> = { 0: "none", 1: "link preview / prefetch", 2: "crawler / declared automated client", 3: "headless browser", 4: "data-centre IP",
   5: "non-browser headers", 6: "too fast after issue", 7: "click burst", 8: "link expired", 9: "self-click", 10: "duplicate (token already paid)",
-  11: "duplicate (same visitor+listing 24h)", 12: "visitor daily cap", 13: "set click cap (2)", 14: "held: bot click-rate review", 15: "clawed back", 99: "other" };
+  11: "duplicate (same visitor+listing 24h)", 12: "visitor daily cap", 13: "set click cap (2)", 14: "held: agent click-rate review", 15: "clawed back", 99: "other" };
 export const reasonCode = (reasons: string[] | null | undefined) => { for (const r of reasons ?? []) if (r in REASONS) return REASONS[r]; return (reasons?.length ? REASONS.other : 0); };
 
 export const linkHash = (code: string) => keccak256(toBytes(`botiny.link.v1|${code}`));
@@ -89,7 +89,7 @@ export function deriveStatus(r: { class: string; reasons: string[]; paid: boolea
   const k = r.click_kind ?? r.any_kind;
   if (k === "clawback") return { status: STATUS.clawed, reason: REASONS.clawback };
   if (k === "release" || k === "payout") return { status: STATUS.vested, reason: 0 };
-  if (k === "review_hold") return { status: STATUS.held, reason: REASONS.bot_rate_review };
+  if (k === "review_hold") return { status: STATUS.held, reason: REASONS.agent_rate_review };
   return { status: STATUS.paid, reason: 0 };
 }
 

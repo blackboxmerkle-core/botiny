@@ -22,7 +22,7 @@ export function apiLogger(): express.RequestHandler {
     const t0 = Date.now();
     res.on("finish", () => {
       const route = (req.route?.path as string | undefined) ?? req.path;
-      const b = req.get("X-Bot-Id"); pool.query("INSERT INTO api_log(method,route,status,ms,request_id,error,bot_id) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+      const b = req.get("X-Agent-Id"); pool.query("INSERT INTO api_log(method,route,status,ms,request_id,error,agent_id) VALUES ($1,$2,$3,$4,$5,$6,$7)",
         [req.method, route, res.statusCode, Date.now() - t0, (res.locals.request_id as string) ?? null, (res.locals.error as string) ?? null, b && /^[A-Za-z0-9._:-]{1,64}$/.test(b) ? b : null]).catch(() => {});
     });
     next();
@@ -45,16 +45,16 @@ export function dashboardRouter() {
   r.get("/api/credits", async (_q2, res) => {   // prepaid search credits: per-wallet balances + recent credit-debited queries
     const { allCreditAccounts } = await import("./credits");
     res.json({ query_price_atomic: (await (await import("./settings")).currentSettings()).settings.query_price_atomic, accounts: await allCreditAccounts(),
-      recent: await q(`SELECT r.request_id, r.received_at, r.payer, r.bot_id, r.payment_amount_atomic::text amount_atomic, r.request_canonical::json->>'query' AS query FROM requests r WHERE r.payment_method='credits' ORDER BY received_at DESC LIMIT 30`),
+      recent: await q(`SELECT r.request_id, r.received_at, r.payer, r.agent_id, r.payment_amount_atomic::text amount_atomic, r.request_canonical::json->>'query' AS query FROM requests r WHERE r.payment_method='credits' ORDER BY received_at DESC LIMIT 30`),
       daily: await q(`SELECT to_char(date_trunc('day', created_at AT TIME ZONE 'Europe/London'),'YYYY-MM-DD') AS day, count(*) FILTER (WHERE kind='query_debit')::int queries,
           COALESCE(-SUM(delta_atomic) FILTER (WHERE kind='query_debit'),0)::text debited_atomic, COALESCE(SUM(delta_atomic) FILTER (WHERE kind<>'query_debit'),0)::text topped_up_atomic
         FROM search_credit_ledger GROUP BY 1 ORDER BY 1 DESC LIMIT 14`) });
   });
   r.get("/api/usage", async (req, res) => {
     const hours = Math.min(Number(req.query.hours ?? 24) || 24, 168);
-    const bot = typeof req.query.bot === "string" && req.query.bot ? req.query.bot : null;
-    const bf = bot === "(none)" ? " AND bot_id IS NULL" : bot ? " AND bot_id = $2" : "";
-    const bp = bot && bot !== "(none)" ? [hours, bot] : [hours];
+    const agent = typeof req.query.agent === "string" && req.query.agent ? req.query.agent : null;
+    const bf = agent === "(none)" ? " AND agent_id IS NULL" : agent ? " AND agent_id = $2" : "";
+    const bp = agent && agent !== "(none)" ? [hours, agent] : [hours];
     res.json({
       hours,
       series: await q(`SELECT to_char(date_trunc('minute', at) - (extract(minute from at)::int % 10) * interval '1 minute','YYYY-MM-DD"T"HH24:MI') AS bucket,
@@ -63,15 +63,15 @@ export function dashboardRouter() {
         FROM api_log WHERE at > now() - $1 * interval '1 hour'${bf} GROUP BY 1 ORDER BY 1`, bp),
       by_route: await q(`SELECT method, route, status, count(*)::int AS n, round(avg(ms))::int AS avg_ms FROM api_log
         WHERE at > now() - $1 * interval '1 hour'${bf} GROUP BY 1,2,3 ORDER BY n DESC`, bp),
-      recent: await q(`SELECT id, at, method, route, status, ms, request_id, error, bot_id FROM api_log WHERE at > now() - $1 * interval '1 hour'${bf} ORDER BY id DESC LIMIT 50`, bp),
-      by_bot: await q(`SELECT coalesce(bot_id,'(none)') AS bot_id, count(*)::int AS calls,
+      recent: await q(`SELECT id, at, method, route, status, ms, request_id, error, agent_id FROM api_log WHERE at > now() - $1 * interval '1 hour'${bf} ORDER BY id DESC LIMIT 50`, bp),
+      by_agent: await q(`SELECT coalesce(agent_id,'(none)') AS agent_id, count(*)::int AS calls,
           count(*) FILTER (WHERE status=200 AND route='/v1/recommend')::int AS paid_ok, count(*) FILTER (WHERE status=402)::int AS s402,
           count(*) FILTER (WHERE route='/v1/requests/:id/replay')::int AS replays, count(*) FILTER (WHERE status>=500 OR status IN (409,400))::int AS errors,
           max(at) AS last_at FROM api_log WHERE at > now() - $1 * interval '1 hour' GROUP BY 1 ORDER BY 2 DESC`, [hours]),
     });
   });
   // Click analytics over EVERY tracked result link (organic / promoted / incentive). CTR = links with >=1 human
-  // click (class not bot/preview/self) / links issued. Window: ?hours (1..720, default 168).
+  // click (class not automated/preview/self) / links issued. Window: ?hours (1..720, default 168).
   r.get("/api/click-analytics", async (req, res) => {
     const hours = Math.min(Math.max(Number(req.query.hours) || 168, 1), 720);
     const base = `WITH t AS (
@@ -80,7 +80,7 @@ export function dashboardRouter() {
                CASE WHEN (h.show_atomic + h.click_atomic) > 0 THEN 'incentive' WHEN COALESCE(i.sponsored,false) THEN 'promoted' ELSE 'organic' END AS segment
           FROM harvest_tokens h LEFT JOIN impressions i ON i.request_id = h.request_id AND i.rank = h.rank
          WHERE h.issued_at > now() - $1 * interval '1 hour'),
-      c AS (SELECT token, count(*)::int AS clicks, count(*) FILTER (WHERE class NOT IN ('bot','preview','self'))::int AS human,
+      c AS (SELECT token, count(*)::int AS clicks, count(*) FILTER (WHERE class NOT IN ('automated','preview','self'))::int AS human,
                    count(*) FILTER (WHERE paid AND NOT clawed_back)::int AS paid FROM clicks GROUP BY 1)
       SELECT %s, count(*)::int AS links, COALESCE(sum(c.clicks),0)::int AS clicks, COALESCE(sum(c.human),0)::int AS human_clicks,
              COALESCE(sum(c.paid),0)::int AS paid_clicks, count(c.human) FILTER (WHERE c.human > 0)::int AS clicked_links,
@@ -98,7 +98,7 @@ export function dashboardRouter() {
   r.get("/api/payments", async (req, res) => {
     const pg = pageArgs(req.query);
     const pays = await q(`SELECT request_id, received_at, payer, payment_mode, payment_network, payment_amount_atomic::text AS amount_atomic,
-      payment_status, settle_tx, settle_error, bot_id, settle_via, tos_version FROM requests r WHERE true${pg.where} ORDER BY received_at DESC, request_id DESC LIMIT ${pg.limit}`, pg.params);
+      payment_status, settle_tx, settle_error, agent_id, settle_via, tos_version FROM requests r WHERE true${pg.where} ORDER BY received_at DESC, request_id DESC LIMIT ${pg.limit}`, pg.params);
     const totals = await q(`SELECT payment_mode, payment_status, count(*)::int AS n, sum(payment_amount_atomic)::text AS atomic FROM requests GROUP BY 1,2 ORDER BY 1,2`);
     res.json({ payments: pays, totals, next_before: nextBefore(pays, pg.limit), total_count: (await q(`SELECT count(*)::int n FROM requests`))[0].n });
   });
@@ -119,7 +119,7 @@ export function dashboardRouter() {
   });
   r.get("/api/requests", async (req, res) => {
     const pg = pageArgs(req.query);
-    const rows = await q(`SELECT r.request_id, r.received_at, r.bot_id, r.payment_status, r.payment_mode, r.response_hash, r.ranker_version, r.settings_version,
+    const rows = await q(`SELECT r.request_id, r.received_at, r.agent_id, r.payment_status, r.payment_mode, r.response_hash, r.ranker_version, r.settings_version,
             (r.request_canonical::json->>'query') AS query, (SELECT count(*)::int FROM impressions i WHERE i.request_id=r.request_id) AS n
        FROM requests r WHERE true${pg.where} ORDER BY received_at DESC, request_id DESC LIMIT ${pg.limit}`, pg.params);
     if (rows.length === pg.limit) res.set("X-Next-Before", new Date(rows[rows.length - 1].received_at).toISOString());
@@ -128,7 +128,7 @@ export function dashboardRouter() {
   });
   r.get("/api/requests/:id", async (req, res) => {
     const row = (await q(`SELECT request_id, received_at, catalogue_seq, embedding_model, ranker_version, request_canonical, request_hash,
-      response_canonical, response_hash, payer, payment_mode, payment_network, payment_amount_atomic::text AS amount_atomic, payment_status, settle_tx, settle_error, db_txid::text, bot_id, settings_version, market_seq::text,
+      response_canonical, response_hash, payer, payment_mode, payment_network, payment_amount_atomic::text AS amount_atomic, payment_status, settle_tx, settle_error, db_txid::text, agent_id, settings_version, market_seq::text,
       payment_chain_id, settle_via, tos_version, tos_hash, tos_proof, pay_to
       FROM requests WHERE request_id=$1`, [req.params.id]))[0];
     if (!row) return res.status(404).json({ error: "not found" });

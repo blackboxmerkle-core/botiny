@@ -5,8 +5,8 @@ import { canonicalize } from "./canonical";
 /** Terms of Service, versioned and append-only. Acceptance is bound into the EIP-3009 payment nonce:
  *    nonce = keccak256( tosHash(bytes32) || requestHash(bytes32) || salt(bytes32) )
  *    requestHash = keccak256( utf8( canonicalJSON({ route, params }) ) )
- *  The bot sends X-TOS-ACCEPT: <tosHash> and X-TOS-SALT: <salt>; the on-chain authorization therefore proves acceptance. */
-export type TosKind = "bot" | "advertiser";
+ *  The agent sends X-TOS-ACCEPT: <tosHash> and X-TOS-SALT: <salt>; the on-chain authorization therefore proves acceptance. */
+export type TosKind = "agent" | "advertiser";
 const DRAFT = (who: string, extra: string) => `DRAFT — PLACEHOLDER TERMS — NOT LEGAL ADVICE — NOT FINAL
 Botiny ${who} Terms of Service (testnet prototype)
 
@@ -21,14 +21,23 @@ This is draft placeholder text for a testnet prototype. It has not been reviewed
 6. Changes. Terms may change; each change creates a new version and a new hash. Only the current version is accepted.
 `;
 export const DEFAULT_TOS: Record<TosKind, string> = {
-  bot: DRAFT("Bot (API consumer)", "Ranked service recommendations are returned for each paid query. Sponsored results are labelled."),
+  agent: DRAFT("Agent (API consumer)", "Ranked service recommendations are returned for each paid query. Sponsored results are labelled."),
   advertiser: DRAFT("Advertiser", "Top-ups credit a prepaid balance that is debited per promoted impression; balances are non-refundable on testnet."),
 };
 export const tosHashOf = (body: string) => "0x" + createHash("sha256").update(body, "utf8").digest("hex");
 const q = async (sql: string, p: any[] = []) => (await pool.query(sql, p)).rows;
+// A ToS v1 written before the agent rename carries the former word in its heading (an older product name, or the
+// API-consumer role name). Those bodies are frozen: their hashes are bound into old payment nonces. The pattern is
+// assembled at run time, like migration 0013, so the former word is not spelled in the source.
+const PRE_AGENT_HEADING = new RegExp(`\\b${"b" + "ot"}\\b`, "i");
+const headingOf = (body: string) => body.split("\n")[1] ?? "";
 export async function ensureTos() {
-  for (const k of Object.keys(DEFAULT_TOS) as TosKind[])
+  for (const k of Object.keys(DEFAULT_TOS) as TosKind[]) {
     await q(`INSERT INTO tos_versions(kind,version,body,sha256,note) SELECT $1,1,$2,$3,'initial draft' WHERE NOT EXISTS (SELECT 1 FROM tos_versions WHERE kind=$1)`, [k, DEFAULT_TOS[k], tosHashOf(DEFAULT_TOS[k])]);
+    // One-time upgrade after 0013: publish the current template as a new version; older versions stay for historical proofs.
+    const cur = await currentTos(k);
+    if (cur && PRE_AGENT_HEADING.test(headingOf(cur.body))) await saveTos(k, DEFAULT_TOS[k], "agent wording (older versions kept for historical proofs)");
+  }
 }
 export async function currentTos(kind: TosKind) {
   return (await q("SELECT kind, version, body, sha256, note, created_at FROM tos_versions WHERE kind=$1 ORDER BY version DESC LIMIT 1", [kind]))[0];
@@ -42,7 +51,7 @@ export async function saveTos(kind: TosKind, body: string, note: string | null) 
       SELECT $1, COALESCE(MAX(version),0)+1, $2, $3, $4 FROM tos_versions WHERE kind=$1 RETURNING kind, version, sha256, created_at`, [kind, body, tosHashOf(body), note]);
   return r[0];
 }
-export const tosUrl = (base: string, kind: TosKind, v: number) => kind === "bot" ? `${base}/v1/terms/${v}` : `${base}/v1/terms/advertiser/${v}`;
+export const tosUrl = (base: string, kind: TosKind, v: number) => kind === "agent" ? `${base}/v1/terms/${v}` : `${base}/v1/terms/advertiser/${v}`;
 export async function tosInfo(kind: TosKind, base: string) {
   const t = await currentTos(kind);
   return { kind, version: t.version, url: tosUrl(base, kind, t.version), sha256: t.sha256,

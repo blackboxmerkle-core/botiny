@@ -13,7 +13,7 @@ import { _resetRateLimits } from "../src/portal";
 import { sweep, _setAuthChecker } from "../src/reconcile";
 import { verifyExact, isAmbiguousSettleError } from "../src/facilitator";
 
-const TOSH = tosHashOf(DEFAULT_TOS.bot);
+const TOSH = tosHashOf(DEFAULT_TOS.agent);
 const H = { "content-type": "application/json", authorization: "Basic " + Buffer.from("admin:Test-Pass-0123456789").toString("base64") };
 let base = "", server: any, n = 0;
 const acct = privateKeyToAccount(generatePrivateKey());

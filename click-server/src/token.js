@@ -15,7 +15,7 @@ export async function importPublicJwk(jwk) {
   return crypto.subtle.importKey('jwk', { kty: jwk.kty, crv: jwk.crv, x: jwk.x }, { name: 'Ed25519' }, true, ['verify']);
 }
 
-/** fields: {result_id,set_id,request_id,rank,listing_id,provider_id,cluster_id,bot_wallet,dest_url,show_atomic,click_atomic,channel} */
+/** fields: {result_id,set_id,request_id,rank,listing_id,provider_id,cluster_id,agent_wallet,dest_url,show_atomic,click_atomic,channel} */
 export async function signToken(privateKey, kid, fields, { now = Date.now(), validityMs }) {
   const { dest_url, ...rest } = fields;
   const payload = {

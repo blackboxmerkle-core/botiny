@@ -5,8 +5,8 @@
   <img src="assets/brand/logo-on-dark.svg#gh-dark-mode-only" alt="Botiny" height="88">
 </p>
 
-<p align="center"><strong>A testnet x402 bot service-discovery marketplace.</strong><br>
-Bots pay to discover services. Advertisers pay to be promoted. Every paid search is logged and can be replayed byte-for-byte.</p>
+<p align="center"><strong>A testnet x402 agent service-discovery marketplace.</strong><br>
+Agents pay to discover services. Advertisers pay to be promoted. Every paid search is logged and can be replayed byte-for-byte.</p>
 
 **Testnet only.** Mainnets are listed in code but hard-disabled. No real funds.
 
@@ -36,7 +36,7 @@ A marketing site was added on 16 October 2026 under [`website/`](website/) (Fire
 ## What is live in the codebase
 
 - **Pay per query** — x402 `exact` payment in test USDC. Default fee is 1,000 atomic (0.001 USDC). There is no 15% take rate.
-- **Prepaid search credits** — a bot pays once (default 1 test USDC for 1,000 queries) and searches with a `bck_…` key. No refunds.
+- **Prepaid search credits** — an agent pays once (default 1 test USDC for 1,000 queries) and searches with a `bck_…` key. No refunds.
 - **MCP** — `POST /mcp` exposes `botiny_search`, `botiny_listing` and `botiny_credit_balance`. Search uses the same credit debit and request log as `POST /v1/recommend`.
 - **Data feed** — monthly bulk catalogue access: basic at 0.5 test USDC, pro at 2. Snapshot + change feed. No refunds.
 - **promo-v4 ranker** (default) — organic results are pure relevance. Sponsored results need a higher relevance floor, at most one sponsored slot by default (two at most), and bids only break ties inside a relevance band. promo-v3/v2/v1 are kept so old requests still replay.
@@ -52,7 +52,7 @@ A marketing site was added on 16 October 2026 under [`website/`](website/) (Fire
 
 ```
 api/          TypeScript API (Express), Postgres + pgvector, payments, dashboard, portal routes, MCP, tests
-crawler/      Bot-service crawler (connectors, dedupe, 402 probes, scoring, catalogue publishing)
+crawler/      Agent-service crawler (connectors, dedupe, 402 probes, scoring, catalogue publishing)
 click-server/ Click tokens, redirects, incentive ledger (integrated into api/)
 contracts/    ClickAttestation (Foundry, SKALE Europa testnet only; not deployed)
 admin/        Notes for the admin UI (it lives in the API dashboard for now)
@@ -68,7 +68,7 @@ There is no top-level `mcp/` folder; the MCP server is `api/src/mcp.ts`.
 ```mermaid
 flowchart LR
   subgraph Clients
-    Bots[Searcher bots]
+    Agents[Searcher agents]
     Adv[Advertisers]
     Humans[Humans / SIWE]
     MCP[MCP clients]
@@ -84,8 +84,8 @@ flowchart LR
   PG[(Postgres + pgvector<br/>botiny)]
   Relayer[EIP-3009 relayer<br/>or x402.org fallback]
   Crawl[Crawler worker]
-  Bots --> Rec
-  Bots --> Credits
+  Agents --> Rec
+  Agents --> Credits
   MCP --> Mcpe
   Adv --> Portal
   Humans --> Portal
@@ -109,7 +109,7 @@ All figures are **test USDC on EVM testnets**. Default query fee: 0.001 USDC.
 | Path | How it is paid | Notes |
 |---|---|---|
 | `POST /v1/recommend` + `X-PAYMENT` | Pay per query, x402 | 402 challenge lists `accepts` per chain whose relayer has gas |
-| `POST /v1/credits/topup` then `Authorization: Bearer bck_…` | Prepaid pack (default 1 test USDC = 1,000 queries) | If the balance is too low, the bot still gets a 402 and can pay per query |
+| `POST /v1/credits/topup` then `Authorization: Bearer bck_…` | Prepaid pack (default 1 test USDC = 1,000 queries) | If the balance is too low, the agent still gets a 402 and can pay per query |
 | `POST /mcp` + credit key | Same credit debit as recommend | `initialize` and `tools/list` do not require a key |
 | `POST /v1/feed/subscribe?tier=basic|pro` | Monthly subscription, then `bfk_…` key | Basic 0.5 / pro 2 test USDC; quota is consumed per listings or changes request |
 | `POST /v1/advertisers/me/topup` | Advertiser prepay | Sponsored impressions debit `fixed_cpi + bid` in the search transaction |
@@ -156,7 +156,7 @@ Details: [api/README.md](api/README.md). Credits and ranking: [docs/credits-and-
 
 ## API endpoints (summary)
 
-Public / bot-facing (rate-limited; some paywalled):
+Public / agent-facing (rate-limited; some paywalled):
 
 - `GET /v1/health`, `GET /v1/chains`
 - `GET /v1/terms`, `GET /v1/terms/:version`, `GET /v1/terms/advertiser/:version`
@@ -175,7 +175,7 @@ Advertiser (API key or SIWE session):
 
 Portal / humans:
 
-- `GET|POST /v1/auth/siwe/*`, session, suggestions, `GET /v1/bots/me`, bot stats and request logs, ban appeals
+- `GET|POST /v1/auth/siwe/*`, session, suggestions, `GET /v1/agents/me`, agent stats and request logs, ban appeals
 - Front end: `/portal` (static allow-list; default app dir is outside this repo)
 
 Admin / dashboard (HTTP basic auth): `/dashboard`, `POST /v1/listings`, crawler controls, wallets, ToS, bans, incentives settlement, financials.

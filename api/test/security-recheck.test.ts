@@ -14,7 +14,7 @@ import { _resetRateLimits } from "../src/portal";
 import { sweep, _setAuthChecker } from "../src/reconcile";
 import { allowEntryError, allowListActive, isPublicIp, safeFetch, _setSafeFetchResolver, _safeFetchAllowForTests } from "../../crawler/src/safe-fetch";
 
-const TOSH = tosHashOf(DEFAULT_TOS.bot), TOSA = tosHashOf(DEFAULT_TOS.advertiser);
+const TOSH = tosHashOf(DEFAULT_TOS.agent), TOSA = tosHashOf(DEFAULT_TOS.advertiser);
 const AUTH = { authorization: "Basic " + Buffer.from("admin:Test-Pass-0123456789").toString("base64") };
 const H = { "content-type": "application/json", ...AUTH };
 let base = "", server: any, n = 0;

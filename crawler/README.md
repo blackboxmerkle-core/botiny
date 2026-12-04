@@ -1,6 +1,6 @@
-# crawler/ — Botiny bot-service crawler
+# crawler/ — Botiny agent-service crawler
 
-TypeScript worker that discovers bot-consumable services and normalises them into `crawl_items`. It dedupes them, probes x402 prices for free (unpaid 402 responses only — it never pays), scores quality and advertiser-lead potential, and appends good items to the recommend catalogue.
+TypeScript worker that discovers agent-consumable services and normalises them into `crawl_items`. It dedupes them, probes x402 prices for free (unpaid 402 responses only — it never pays), scores quality and advertiser-lead potential, and appends good items to the recommend catalogue.
 
 It shares the API's Postgres database (it reads `../api/.env`) and reuses `api/src` for listing inserts.
 
@@ -21,4 +21,4 @@ npm run crawl -- sync mcp-registry 3
 npm run crawl -- postprocess        # score + dedupe + probe + publish
 ```
 
-Design: [../docs/bot-service-crawler-design.md](../docs/bot-service-crawler-design.md). UI: dashboard → Crawler tab (source health, run history, jobs, items, dedup review, lead pipeline). Backend routes live in `api/src/crawlerAdmin.ts`.
+Design: [../docs/agent-service-crawler-design.md](../docs/agent-service-crawler-design.md). UI: dashboard → Crawler tab (source health, run history, jobs, items, dedup review, lead pipeline). Backend routes live in `api/src/crawlerAdmin.ts`.

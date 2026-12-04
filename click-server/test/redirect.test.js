@@ -55,14 +55,14 @@ const verifyMessage = async ({ address, message, signature }) => signature === f
 async function proofEnv(cfgOver = {}) {
   const s = await setup(cfgOver); s.engine.verifyMessage = verifyMessage;
   const h = makeHandler(s.engine, { enqueue: () => {} });
-  const set = await issue(s.engine, { now: Date.now(), bot: W });
+  const set = await issue(s.engine, { now: Date.now(), agent: W });
   return { ...s, h, set };
 }
 const postProof = async (h, body, { wallet = W, sign = true, ts = Math.floor(Date.now() / 1000), sigOverride } = {}) => {
-  const raw = JSON.stringify(body); const headers = { 'content-type': 'application/json', 'x-bot-wallet': wallet };
+  const raw = JSON.stringify(body); const headers = { 'content-type': 'application/json', 'x-agent-wallet': wallet };
   if (sign) {
     const msg = await canonicalMessage({ method: 'POST', path: '/v1/proofs', wallet, timestamp: String(ts), body: raw });
-    headers['x-bot-signature'] = sigOverride ?? fakeSig(msg, wallet); headers['x-bot-timestamp'] = String(ts);
+    headers['x-agent-signature'] = sigOverride ?? fakeSig(msg, wallet); headers['x-agent-timestamp'] = String(ts);
   }
   return h(new Request('https://botiny.test/v1/proofs', { method: 'POST', headers, body: raw }), {}, ctx);
 };
@@ -82,9 +82,9 @@ test('signed requests: bad signature, stale timestamp, replay, tampered body rej
   assert.equal((await postProof(h, { token: t, channel: 'x', artefact: '1' }, { sigOverride: 'sig:nope' })).status, 401);
   assert.equal((await postProof(h, { token: t, channel: 'x', artefact: '1' }, { ts: Math.floor(Date.now() / 1000) - 3600 })).status, 401);
   // replay the exact same signed request
-  const raw = JSON.stringify({ token: t, channel: 'bot', artefact: 'r' }); const ts = String(Math.floor(Date.now() / 1000));
+  const raw = JSON.stringify({ token: t, channel: 'agent', artefact: 'r' }); const ts = String(Math.floor(Date.now() / 1000));
   const msg = await canonicalMessage({ method: 'POST', path: '/v1/proofs', wallet: W, timestamp: ts, body: raw });
-  const mk = (b = raw) => h(new Request('https://botiny.test/v1/proofs', { method: 'POST', headers: { 'x-bot-wallet': W, 'x-bot-signature': fakeSig(msg, W), 'x-bot-timestamp': ts }, body: b }), {}, ctx);
+  const mk = (b = raw) => h(new Request('https://botiny.test/v1/proofs', { method: 'POST', headers: { 'x-agent-wallet': W, 'x-agent-signature': fakeSig(msg, W), 'x-agent-timestamp': ts }, body: b }), {}, ctx);
   assert.equal((await mk()).status, 201);
   assert.equal(((await (await mk()).json()).error), 'replayed_signature');
   // tampered body (signature covers body hash)
@@ -92,7 +92,7 @@ test('signed requests: bad signature, stale timestamp, replay, tampered body rej
   assert.equal((await mk(raw2)).status, 401);
 });
 test('legacy unsigned header binding: refused by default, allowed+marked only when enabled', async () => {
-  const a = await proofEnv({ allowUnsignedBotRequests: true }); const t = a.set.results[0].harvest_token;
+  const a = await proofEnv({ allowUnsignedAgentRequests: true }); const t = a.set.results[0].harvest_token;
   const r = await postProof(a.h, { token: t, channel: 'web', artefact: 'u' }, { sign: false });
   assert.equal(r.status, 201); assert.equal((await r.json()).binding, 'header');
   const b = await proofEnv();   // default: unsigned refused

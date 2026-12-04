@@ -7,7 +7,7 @@ Testnet only. Migration `0011_data_feed.sql`.
 - **Transport**: MCP streamable HTTP. It is stateless: each POST carries one JSON-RPC message or a batch, and the reply is `application/json`. Notifications get `202`. `GET` and `DELETE` return `405`. Supported protocol versions are 2025-06-18, 2025-03-26 and 2024-11-05. A browser `Origin` header from any other host is refused (DNS-rebinding guard).
 - **Auth**: `Authorization: Bearer bck_…`, the prepaid search-credit key from `POST /v1/credits/topup`. `initialize` and `tools/list` work without a key.
 - **Tools**:
-  - `botiny_search {query, k}`: debits `query_price_atomic` credits. It runs `executeSearch()`, the same transaction as a credit-paid `POST /v1/recommend`. Each call is logged with `payment_method='credits'` and `bot_id` set to `mcp` (or `X-Bot-Id`), along with its impressions and ledger debit. It returns `request_id`, `response_hash` and a `verify` replay URL.
+  - `botiny_search {query, k}`: debits `query_price_atomic` credits. It runs `executeSearch()`, the same transaction as a credit-paid `POST /v1/recommend`. Each call is logged with `payment_method='credits'` and `agent_id` set to `mcp` (or `X-Agent-Id`), along with its impressions and ledger debit. It returns `request_id`, `response_hash` and a `verify` replay URL.
   - `botiny_listing {listing_id}`: full listing details. No debit.
   - `botiny_credit_balance {}`: balance, queries remaining and recent usage. No debit.
 - **Errors** are returned as tool results with `isError: true`, and every one points to `/v1/credits/topup` with pricing:

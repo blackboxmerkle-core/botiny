@@ -1,5 +1,5 @@
 import { tosHashOf, DEFAULT_TOS } from "../../api/src/tos";
-const TOSH = tosHashOf(DEFAULT_TOS.bot);
+const TOSH = tosHashOf(DEFAULT_TOS.agent);
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";

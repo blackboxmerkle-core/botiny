@@ -23,7 +23,7 @@ const h = (fn: (req: express.Request, res: express.Response) => Promise<any>) =>
 
 export const NONCE_TTL_MS = 5 * 60_000, SESSION_TTL_MS = 60 * 60_000;
 export const COOKIE = "botiny_session";
-export const ROLES = ["bot_owner", "advertiser"] as const;
+export const ROLES = ["agent_owner", "advertiser"] as const;
 const TESTNET_IDS = new Set(CHAINS.filter(c => c.testnet && c.enabled).map(c => c.chainId));   // mainnet hard-disabled
 export const SIWE_STATEMENT = "Sign in to Botiny (testnet). This request will not trigger a blockchain transaction or cost any gas.";
 
@@ -124,7 +124,7 @@ async function linkKey(address: string, apiKey: unknown) {
   return a.advertiser_id as string;
 }
 async function ownedWallets(address: string) {
-  return [address, ...(await q("SELECT wallet FROM bot_owner_wallets WHERE owner_address=$1 ORDER BY linked_at", [address])).map(r => r.wallet)];
+  return [address, ...(await q("SELECT wallet FROM agent_owner_wallets WHERE owner_address=$1 ORDER BY linked_at", [address])).map(r => r.wallet)];
 }
 function cookieFor(req: express.Request, token: string, maxAgeMs: number) {
   const secure = (process.env.PUBLIC_BASE_URL ?? "").startsWith("https://") || req.secure;
@@ -272,28 +272,28 @@ export function suggestionsAdminRouter() {
 
 // ---------- agent-owner monitoring ----------
 const RANGES: Record<string, { ms: number; bucket: "hour" | "day" }> = { "24h": { ms: 86_400_000, bucket: "hour" }, "7d": { ms: 7 * 86_400_000, bucket: "day" }, "30d": { ms: 30 * 86_400_000, bucket: "day" } };
-const NONE = "_none";   // path token for requests without X-Bot-Id
-const botFilter = (bot: string, idx: number) => bot === NONE ? "r.bot_id IS NULL" : `r.bot_id = $${idx}`;
-const CLICK_CLASS = `CASE WHEN c.paid AND NOT c.clawed_back THEN 'paid' WHEN c.class IN ('bot','preview','self') THEN 'bot' WHEN c.class='tracked' THEN 'tracked' ELSE 'human' END`;
-async function banState(bot: string | null, wallets: string[]) {
-  const bans = (await activeBans()).filter((b: any) => (b.kind === "bot" && bot && b.value === bot) || (b.kind === "wallet" && wallets.includes(b.value)));
+const NONE = "_none";   // path token for requests without X-Agent-Id
+const agentFilter = (agent: string, idx: number) => agent === NONE ? "r.agent_id IS NULL" : `r.agent_id = $${idx}`;
+const CLICK_CLASS = `CASE WHEN c.paid AND NOT c.clawed_back THEN 'paid' WHEN c.class IN ('automated','preview','self') THEN 'automated' WHEN c.class='tracked' THEN 'tracked' ELSE 'human' END`;
+async function banState(agent: string | null, wallets: string[]) {
+  const bans = (await activeBans()).filter((b: any) => (b.kind === "agent" && agent && b.value === agent) || (b.kind === "wallet" && wallets.includes(b.value)));
   if (!bans.length) return { status: "not banned" };
   const b = bans[0];
-  return { status: "banned", ban_id: b.ban_id, kind: b.kind, reason: b.reason, expires_at: b.expires_at, appeal: bot ? `/v1/bots/${encodeURIComponent(bot)}/appeal` : `/v1/bots/${NONE}/appeal` };
+  return { status: "banned", ban_id: b.ban_id, kind: b.kind, reason: b.reason, expires_at: b.expires_at, appeal: agent ? `/v1/agents/${encodeURIComponent(agent)}/appeal` : `/v1/agents/${NONE}/appeal` };
 }
 async function earningsFor(wallets: string[]) {
   const { earnings } = await import("./clicks");
   const per = [] as any[]; const tot: any = { pending: 0, vesting: 0, vested: 0, clawed_back: 0, paid: 0 };
   for (const w of wallets) {
-    const e: any = await earnings(w).catch(() => ({ bot_wallet: w, held: 0, review: 0, vested: 0, clawed_back: 0, paid: 0 }));
+    const e: any = await earnings(w).catch(() => ({ agent_wallet: w, held: 0, review: 0, vested: 0, clawed_back: 0, paid: 0 }));
     const m = { wallet: w, pending: e.review ?? 0, vesting: e.held ?? 0, vested: e.vested ?? 0, clawed_back: e.clawed_back ?? 0, paid: e.paid ?? 0 };
     per.push(m); for (const k of Object.keys(tot)) tot[k] += m[k as keyof typeof m] as number;
   }
   return { totals: tot, wallets: per, states: { pending: "awaiting click-server verification (review hold)", vesting: "held 14 days", vested: "released", clawed_back: "returned to the advertiser's pool" } };
 }
-async function assertOwnsBot(bot: string, wallets: string[]) {
-  if (bot === NONE) return;   // unnamed-bot group: always 200 (zero stats / empty list when the wallet has none)
-  const ok = (await q(`SELECT 1 FROM requests r WHERE lower(r.payer) = ANY($1) AND ${botFilter(bot, 2)} LIMIT 1`, bot === NONE ? [wallets] : [wallets, bot])).length;
+async function assertOwnsAgent(agent: string, wallets: string[]) {
+  if (agent === NONE) return;   // unnamed-agent group: always 200 (zero stats / empty list when the wallet has none)
+  const ok = (await q(`SELECT 1 FROM requests r WHERE lower(r.payer) = ANY($1) AND ${agentFilter(agent, 2)} LIMIT 1`, agent === NONE ? [wallets] : [wallets, agent])).length;
   if (!ok) throw err(404, "no such agent for the signed-in wallet(s)");
 }
 function encCursor(t: Date, id: string) { return Buffer.from(`${new Date(t).toISOString()}|${id}`).toString("base64url"); }
@@ -311,12 +311,12 @@ export function portalRouter() {
   r.post("/v1/auth/siwe/verify", h(async (req, res) => {
     try { rateLimit("verify:" + clientIp(req), 20, 60_000); } catch (e) { return limited(res, e); }
     const v = await verifySiwe(req, req.body?.message, req.body?.signature, "signin");
-    const asked = v.resources.map((x: string) => /^botiny:role:(bot_owner|advertiser)$/.exec(x)?.[1]).filter(Boolean) as string[];
-    const want = asked.length ? [...new Set(asked)] : ["bot_owner"];
+    const asked = v.resources.map((x: string) => /^botiny:role:(agent_owner|advertiser)$/.exec(x)?.[1]).filter(Boolean) as string[];
+    const want = asked.length ? [...new Set(asked)] : ["agent_owner"];
     let advertiser_id = await advertiserOfWallet(v.address), link_error: any = null;
     if (req.body?.api_key != null) { try { advertiser_id = await linkKey(v.address, req.body.api_key); } catch (e: any) { link_error = { error: e.code ?? "advertiser_link_failed", message: e.message }; } }
     const roles = want.filter(x => x !== "advertiser" || advertiser_id);
-    if (!roles.length) roles.push("bot_owner");
+    if (!roles.length) roles.push("agent_owner");
     const token = "bts_" + randomBytes(32).toString("base64url"), exp = new Date(Date.now() + SESSION_TTL_MS);
     await q("INSERT INTO portal_sessions(token_hash,address,roles,chain_id,expires_at) VALUES ($1,$2,$3,$4,$5)", [sha256(token), v.address, roles, v.chain_id, exp]);
     res.set("Set-Cookie", cookieFor(req, token, SESSION_TTL_MS)).set("Cache-Control", "no-store");
@@ -382,42 +382,42 @@ export function portalRouter() {
   }));
 
   // --- agent owner ---
-  r.get("/v1/bots/me", requireSession(), h(async (_req, res) => {
+  r.get("/v1/agents/me", requireSession(), h(async (_req, res) => {
     const s: Session = res.locals.session; const W = await ownedWallets(s.address);
-    const bots = await q(`SELECT r.bot_id, array_agg(DISTINCT lower(r.payer)) paying_wallets, array_agg(DISTINCT r.payment_network) FILTER (WHERE r.payment_network IS NOT NULL) chains,
+    const agents = await q(`SELECT r.agent_id, array_agg(DISTINCT lower(r.payer)) paying_wallets, array_agg(DISTINCT r.payment_network) FILTER (WHERE r.payment_network IS NOT NULL) chains,
         count(*) FILTER (WHERE r.received_at > now() - interval '30 days')::int queries_30d,
         COALESCE(sum(r.payment_amount_atomic) FILTER (WHERE r.received_at > now() - interval '30 days' AND r.payment_status='settled'),0)::text spend_30d_atomic,
         count(*)::int queries_total, max(r.received_at) last_seen
       FROM requests r WHERE lower(r.payer) = ANY($1) GROUP BY 1 ORDER BY max(r.received_at) DESC`, [W]);
-    const earned = new Map((await q(`SELECT r.bot_id, COALESCE(sum(i.delta_atomic) FILTER (WHERE i.kind IN ('accrue_held','review_hold')),0)::text e
-      FROM incentive_ledger i JOIN harvest_tokens hv USING (token) JOIN requests r ON r.request_id=hv.request_id WHERE lower(r.payer)=ANY($1) GROUP BY 1`, [W])).map(x => [x.bot_id, Number(x.e)]));
+    const earned = new Map((await q(`SELECT r.agent_id, COALESCE(sum(i.delta_atomic) FILTER (WHERE i.kind IN ('accrue_held','review_hold')),0)::text e
+      FROM incentive_ledger i JOIN harvest_tokens hv USING (token) JOIN requests r ON r.request_id=hv.request_id WHERE lower(r.payer)=ANY($1) GROUP BY 1`, [W])).map(x => [x.agent_id, Number(x.e)]));
     const daily = await q(`SELECT to_char(date_trunc('day', received_at),'YYYY-MM-DD') AS day, count(*)::int queries
       FROM requests WHERE lower(payer)=ANY($1) AND received_at > now() - interval '30 days' GROUP BY 1 ORDER BY 1`, [W]);
     const out: any[] = [];
-    for (const b of bots) out.push({ bot_id: b.bot_id, path_id: b.bot_id ?? NONE, ...b, spend_30d_atomic: Number(b.spend_30d_atomic), incentives_earned_atomic: earned.get(b.bot_id) ?? 0, ban: await banState(b.bot_id, b.paying_wallets) });
+    for (const b of agents) out.push({ agent_id: b.agent_id, path_id: b.agent_id ?? NONE, ...b, spend_30d_atomic: Number(b.spend_30d_atomic), incentives_earned_atomic: earned.get(b.agent_id) ?? 0, ban: await banState(b.agent_id, b.paying_wallets) });
     const sum = (k: string) => out.reduce((a, x: any) => a + Number(x[k] ?? 0), 0);
-    res.json({ address: s.address, wallets: W, asset: "USDC (testnet, 6 decimals)", bots: out,
+    res.json({ address: s.address, wallets: W, asset: "USDC (testnet, 6 decimals)", agents: out,
       totals: { queries_30d: sum("queries_30d"), spend_30d_atomic: sum("spend_30d_atomic"), incentives_earned_atomic: sum("incentives_earned_atomic") }, daily,
       // prepaid search credits per owned wallet (balances + usage; keys are never shown here)
       credits: await q(`SELECT a.wallet, COALESCE(SUM(l.delta_atomic),0)::float8 balance_atomic, COALESCE(-SUM(l.delta_atomic) FILTER (WHERE l.kind='query_debit'),0)::float8 spent_atomic,
           COUNT(l.*) FILTER (WHERE l.kind='query_debit')::int credit_queries, MAX(l.created_at) FILTER (WHERE l.kind='query_debit') last_query_at
         FROM search_credit_accounts a LEFT JOIN search_credit_ledger l USING (wallet) WHERE a.wallet = ANY($1) GROUP BY 1 ORDER BY 1`, [W]) });
   }));
-  r.post("/v1/bots/me/wallets", requireSession(), h(async (req, res) => {
+  r.post("/v1/agents/me/wallets", requireSession(), h(async (req, res) => {
     const s: Session = res.locals.session;
     const v = await verifySiwe(req, req.body?.siwe_message, req.body?.signature, "link:" + s.address);
     if (!v.resources.includes(`botiny:link:${s.address}`)) throw err(400, `SIWE resources must include botiny:link:${s.address}`, "link_resource_missing");
     if (v.address === s.address) throw err(400, "that is the signed-in wallet");
-    const cur = (await q("SELECT owner_address FROM bot_owner_wallets WHERE wallet=$1", [v.address]))[0];
+    const cur = (await q("SELECT owner_address FROM agent_owner_wallets WHERE wallet=$1", [v.address]))[0];
     if (cur && cur.owner_address !== s.address) throw err(409, "wallet already linked to another owner", "wallet_linked_elsewhere");
-    if (!cur) await q("INSERT INTO bot_owner_wallets(wallet, owner_address) VALUES ($1,$2)", [v.address, s.address]);
+    if (!cur) await q("INSERT INTO agent_owner_wallets(wallet, owner_address) VALUES ($1,$2)", [v.address, s.address]);
     res.status(cur ? 200 : 201).json({ owner: s.address, wallet: v.address, wallets: await ownedWallets(s.address) });
   }));
-  r.get("/v1/bots/me/:bot_id/stats", requireSession(), h(async (req, res) => {
-    const s: Session = res.locals.session, W = await ownedWallets(s.address), bot = String(req.params.bot_id);
+  r.get("/v1/agents/me/:agent_id/stats", requireSession(), h(async (req, res) => {
+    const s: Session = res.locals.session, W = await ownedWallets(s.address), agent = String(req.params.agent_id);
     const range = String(req.query.range ?? "30d"); const R = RANGES[range]; if (!R) throw err(400, "range must be 24h|7d|30d", "validation", "range");
-    await assertOwnsBot(bot, W);
-    const p = bot === NONE ? [W, R.ms] : [W, R.ms, bot], bf = botFilter(bot, 3);
+    await assertOwnsAgent(agent, W);
+    const p = agent === NONE ? [W, R.ms] : [W, R.ms, agent], bf = agentFilter(agent, 3);
     const base = `FROM requests r WHERE lower(r.payer)=ANY($1) AND ${bf} AND r.received_at > now() - ($2::bigint * interval '1 millisecond')`;
     const fmt = R.bucket === "hour" ? "YYYY-MM-DD\"T\"HH24:00Z" : "YYYY-MM-DD";
     const series = await q(`SELECT to_char(date_trunc('${R.bucket}', r.received_at AT TIME ZONE 'UTC'),'${fmt}') t, count(*)::int queries,
@@ -430,24 +430,24 @@ export function portalRouter() {
     const byRank = await q(`WITH t AS (SELECT hv.token, hv.rank FROM harvest_tokens hv JOIN requests r ON r.request_id=hv.request_id
           WHERE lower(r.payer)=ANY($1) AND ${bf} AND r.received_at > now() - ($2::bigint * interval '1 millisecond') AND hv.rank BETWEEN 1 AND 10),
         c AS (SELECT c.token, ${CLICK_CLASS} cls FROM clicks c WHERE c.token IN (SELECT token FROM t))
-      SELECT t.rank, count(DISTINCT t.token)::int links, count(c.cls) FILTER (WHERE c.cls='human')::int human, count(c.cls) FILTER (WHERE c.cls='bot')::int bot,
+      SELECT t.rank, count(DISTINCT t.token)::int links, count(c.cls) FILTER (WHERE c.cls='human')::int human, count(c.cls) FILTER (WHERE c.cls='automated')::int automated,
         count(c.cls) FILTER (WHERE c.cls='tracked')::int tracked, count(c.cls) FILTER (WHERE c.cls='paid')::int paid,
         count(DISTINCT t.token) FILTER (WHERE c.cls IN ('human','paid'))::int clicked_links
       FROM t LEFT JOIN c USING (token) GROUP BY 1 ORDER BY 1`, p);
-    const ranks = Array.from({ length: 10 }, (_, i) => { const x = byRank.find(y => y.rank === i + 1) ?? { links: 0, human: 0, bot: 0, tracked: 0, paid: 0, clicked_links: 0 };
-      return { rank: i + 1, links: x.links, clicks: { human: x.human, bot: x.bot, tracked: x.tracked, paid: x.paid }, ctr_pct: x.links ? Math.round(10000 * x.clicked_links / x.links) / 100 : 0 }; });
-    const tot = ranks.reduce((a, x) => ({ links: a.links + x.links, clicks: a.clicks + x.clicks.human + x.clicks.paid + x.clicks.bot + x.clicks.tracked }), { links: 0, clicks: 0 });
+    const ranks = Array.from({ length: 10 }, (_, i) => { const x = byRank.find(y => y.rank === i + 1) ?? { links: 0, human: 0, automated: 0, tracked: 0, paid: 0, clicked_links: 0 };
+      return { rank: i + 1, links: x.links, clicks: { human: x.human, automated: x.automated, tracked: x.tracked, paid: x.paid }, ctr_pct: x.links ? Math.round(10000 * x.clicked_links / x.links) / 100 : 0 }; });
+    const tot = ranks.reduce((a, x) => ({ links: a.links + x.links, clicks: a.clicks + x.clicks.human + x.clicks.paid + x.clicks.automated + x.clicks.tracked }), { links: 0, clicks: 0 });
     const wallets = (await q(`SELECT DISTINCT lower(r.payer) w ${base}`, p)).map(x => x.w);
-    const ban = await banState(bot === NONE ? null : bot, wallets);
-    res.json({ bot_id: bot === NONE ? null : bot, range, bucket: R.bucket, series: series.map(x => ({ ...x, spend_atomic: Number(x.spend_atomic) })),
+    const ban = await banState(agent === NONE ? null : agent, wallets);
+    res.json({ agent_id: agent === NONE ? null : agent, range, bucket: R.bucket, series: series.map(x => ({ ...x, spend_atomic: Number(x.spend_atomic) })),
       queries: series.reduce((a, x) => a + x.queries, 0), chains: chains.map(x => ({ ...x, spend_atomic: Number(x.spend_atomic) })), results_mix: mix,
       clicks: { links: tot.links, total: tot.clicks, ctr_pct: tot.links ? Math.round(10000 * ranks.reduce((a, x) => a + x.ctr_pct * x.links / 100, 0) / tot.links) / 100 : 0, by_rank: ranks },
       earnings: { ...(await earningsFor(wallets)), frozen: ban.status === "banned" }, ban });
   }));
-  r.get("/v1/bots/me/:bot_id/requests", requireSession(), h(async (req, res) => {
-    const s: Session = res.locals.session, W = await ownedWallets(s.address), bot = String(req.params.bot_id);
-    await assertOwnsBot(bot, W);
-    const p: any[] = bot === NONE ? [W] : [W, bot]; let w = `lower(r.payer)=ANY($1) AND ${botFilter(bot, 2)}`;
+  r.get("/v1/agents/me/:agent_id/requests", requireSession(), h(async (req, res) => {
+    const s: Session = res.locals.session, W = await ownedWallets(s.address), agent = String(req.params.agent_id);
+    await assertOwnsAgent(agent, W);
+    const p: any[] = agent === NONE ? [W] : [W, agent]; let w = `lower(r.payer)=ANY($1) AND ${agentFilter(agent, 2)}`;
     if (typeof req.query.q === "string" && req.query.q.trim()) { p.push(req.query.q.trim()); w += ` AND (r.request_id=$${p.length} OR (r.request_canonical::json->>'query') ILIKE '%'||$${p.length}||'%')`; }
     const cur = decCursor(req.query.cursor); if (cur) { p.push(cur.t, cur.id); w += ` AND (r.received_at, r.request_id) < ($${p.length - 1}::timestamptz, $${p.length})`; }
     const csv = req.query.format === "csv";
@@ -468,20 +468,20 @@ export function portalRouter() {
         ...items.map(i => [i.request_id, new Date(i.received_at).toISOString(), i.query, i.k, i.results.organic, i.results.promoted, i.results.incentive, i.response_hash,
           (i.payment as any).network, (i.payment as any).amount_atomic ?? 0, (i.payment as any).tx, i.tos_version].map(esc).join(","))];
       if (next) res.set("X-Next-Cursor", next);
-      return res.type("text/csv").set("Content-Disposition", `attachment; filename="requests-${bot.replace(/\W/g, "_")}.csv"`).send(lines.join("\n") + "\n");
+      return res.type("text/csv").set("Content-Disposition", `attachment; filename="requests-${agent.replace(/\W/g, "_")}.csv"`).send(lines.join("\n") + "\n");
     }
-    res.json({ bot_id: bot === NONE ? null : bot, requests: items, next_cursor: next });
+    res.json({ agent_id: agent === NONE ? null : agent, requests: items, next_cursor: next });
   }));
-  r.post("/v1/bots/:bot_id/appeal", requireSession(), h(async (req, res) => {
-    const s: Session = res.locals.session, W = await ownedWallets(s.address), bot = String(req.params.bot_id);
+  r.post("/v1/agents/:agent_id/appeal", requireSession(), h(async (req, res) => {
+    const s: Session = res.locals.session, W = await ownedWallets(s.address), agent = String(req.params.agent_id);
     const msg = String(req.body?.message ?? "").trim(); if (msg.length < 10 || msg.length > 2000) throw err(400, "message 10..2000 chars", "validation", "message");
-    await assertOwnsBot(bot, W);
-    const wallets = (await q(`SELECT DISTINCT lower(r.payer) w FROM requests r WHERE lower(r.payer)=ANY($1) AND ${botFilter(bot, 2)}`, bot === NONE ? [W] : [W, bot])).map(x => x.w);
-    const ban: any = await banState(bot === NONE ? null : bot, wallets);
+    await assertOwnsAgent(agent, W);
+    const wallets = (await q(`SELECT DISTINCT lower(r.payer) w FROM requests r WHERE lower(r.payer)=ANY($1) AND ${agentFilter(agent, 2)}`, agent === NONE ? [W] : [W, agent])).map(x => x.w);
+    const ban: any = await banState(agent === NONE ? null : agent, wallets);
     if (ban.status !== "banned") throw err(409, "agent is not banned", "not_banned");
     try {
-      const a = (await q("INSERT INTO bot_appeals(bot_id, ban_id, address, message) VALUES ($1,$2,$3,$4) RETURNING *", [bot, ban.ban_id, s.address, msg]))[0];
-      await audit("wallet:" + s.address, "ban_appeal", { appeal_id: a.appeal_id, ban_id: ban.ban_id, bot_id: bot });
+      const a = (await q("INSERT INTO agent_appeals(agent_id, ban_id, address, message) VALUES ($1,$2,$3,$4) RETURNING *", [agent, ban.ban_id, s.address, msg]))[0];
+      await audit("wallet:" + s.address, "ban_appeal", { appeal_id: a.appeal_id, ban_id: ban.ban_id, agent_id: agent });
       res.status(201).json({ appeal_id: a.appeal_id, ban_id: ban.ban_id, status: a.status, created_at: a.created_at });
     } catch (e: any) { if (e?.code === "23505") throw err(409, "an appeal for this ban is already open", "appeal_open"); throw e; }
   }));

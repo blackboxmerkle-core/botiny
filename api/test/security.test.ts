@@ -18,7 +18,7 @@ import { isPublicIp, canonicalIp, safeFetch, resolvePublic, _setSafeFetchResolve
 import { payerAddresses, relayerAccount } from "../src/facilitator";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 
-const TOSH = tosHashOf(DEFAULT_TOS.bot);
+const TOSH = tosHashOf(DEFAULT_TOS.agent);
 const AUTH = { authorization: "Basic " + Buffer.from("admin:Test-Pass-0123456789").toString("base64") };
 const H = { "content-type": "application/json", ...AUTH };
 let base = "", server: any, n = 0;
@@ -90,7 +90,7 @@ test("settle_failed: impression debit + escrow reversed, links voided, request n
   assert.equal((await fetch(`${base}/v1/advertisers/me/listings/${L}/incentive`, { method: "PUT", headers: AH, body: JSON.stringify({ show_atomic: 100, click_atomic: 200, budget_atomic: 40_000 }) })).status, 200);
   const before = await balance("adv:sf");
   process.env.MOCK_SETTLE_FAIL = "1";
-  const r = await rec("MCP server for browser automation", { "X-Bot-Channel": "chat" });
+  const r = await rec("MCP server for browser automation", { "X-Agent-Channel": "chat" });
   delete process.env.MOCK_SETTLE_FAIL;
   assert.equal(r.status, 402); assert.equal(r.error, "settlement_failed"); assert.equal(r.billed, false); assert.equal(r.voided, true);
   assert.ok(!("reason" in r) && !JSON.stringify(r).includes("mock_settle_failure"), "no settlement error text in the public body");

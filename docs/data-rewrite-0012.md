@@ -15,7 +15,7 @@ Click links sit outside the hashed recommend `response` (sibling `click_links`).
 It does **not** rewrite:
 
 - `harvest_tokens.dest_url`, `dest_url_hash`, or `short_links.dest_url` — these are bound into the signed harvest token.
-- `tos_versions.body` — version 1 of the bot and advertiser ToS in a restored mid-October dump still uses the historical product name in its placeholder heading. That body was hashed into payment nonces (`X-TOS-ACCEPT`). Rewriting it would break those proofs. New databases already get the Botiny template. To update the live text, save a new ToS version in Admin; old requests keep their recorded hash and version.
+- `tos_versions.body` — version 1 of the agent and advertiser ToS in a restored mid-October dump still uses the historical product name in its placeholder heading. That body was hashed into payment nonces (`X-TOS-ACCEPT`). Rewriting it would break those proofs. New databases already get the Botiny template. To update the live text, save a new ToS version in Admin; old requests keep their recorded hash and version.
 
 The mid-October restore dump (`/workspace/backups/pre-feed-0011.sql`) contains no click-tracking parameters and no previous JWKS path. After restore, starting the API applies `0011` then `0012`.
 

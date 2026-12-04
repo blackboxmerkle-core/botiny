@@ -24,12 +24,12 @@ export const DEFAULTS = Object.freeze({
   burstMaxClicks: 3,
   // show vesting (chat)
   chatShowClickWindowMs: 86_400_000,
-  // bot-level caps
-  botRateWindowMs: 7 * 86_400_000,
-  botRatePercentile: 0.95,
-  botRateMinBots: 5,           // below this many bots, fall back to botRateFallbackCap
-  botRateFallbackCap: 0.8,     // π_cap (A)
-  botRateMinSets: 20,          // don't judge a bot on fewer sets
+  // agent-level caps
+  agentRateWindowMs: 7 * 86_400_000,
+  agentRatePercentile: 0.95,
+  agentRateMinAgents: 5,           // below this many agents, fall back to agentRateFallbackCap
+  agentRateFallbackCap: 0.8,     // π_cap (A)
+  agentRateMinSets: 20,          // don't judge an agent on fewer sets
   // ledger
   holdbackMs: 14 * 86_400_000,
   takeRate: 0.15,              // informational; charged to provider at escrow time
@@ -40,9 +40,9 @@ export const DEFAULTS = Object.freeze({
   shortCodeLength: 12,
   // settlement
   settleGraceMs: 3_600_000,    // wait after a line's last chance to accrue before refunding its escrow
-  // bot-side request binding
+  // agent-side request binding
   sigMaxSkewMs: 300_000,
-  allowUnsignedBotRequests: false, // legacy X-Bot-Wallet-only binding; such proofs are marked binding='header'
+  allowUnsignedAgentRequests: false, // legacy X-Agent-Wallet-only binding; such proofs are marked binding='header'
 });
 
 /** Build config from defaults + overrides + optional env (CS_FEE=low|standard|<atomic>). */

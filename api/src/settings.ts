@@ -1,7 +1,7 @@
 import { pool } from "./db";
 type Q = { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> };
 export interface Settings {
-  query_price_atomic: number;          // price a bot pays per /v1/recommend (USDC atomic, 6dp)
+  query_price_atomic: number;          // price an agent pays per /v1/recommend (USDC atomic, 6dp)
   fixed_cpi_atomic: number;            // fixed platform fee per PROMOTED impression
   relevance_threshold_ppm: number;     // listings below this cosine score (x1e6) never appear
   promoted_slots: number;              // max sponsored results per response (placed first)

@@ -79,17 +79,17 @@ test("chain selection: v1 names + CAIP-2 accepted, mainnet never, chains without
 });
 
 test("ToS binding: nonce must equal keccak256(tosHash||requestHash||salt); missing / stale / mismatched / unbound rejected", async () => {
-  const h1 = tosHashOf(DEFAULT_TOS.bot), salt = toHex(randomBytes(32)), params = { query: "q", k: 3 };
+  const h1 = tosHashOf(DEFAULT_TOS.agent), salt = toHex(randomBytes(32)), params = { query: "q", k: 3 };
   const nonce = boundNonce(h1, requestHashOf("/v1/recommend", params), salt);
-  const ok = await checkTos("bot", { accept: h1, salt }, "/v1/recommend", params, nonce);
+  const ok = await checkTos("agent", { accept: h1, salt }, "/v1/recommend", params, nonce);
   assert.equal(ok.ok, true); assert.equal((ok as any).proof.method, "eip3009-nonce");
-  assert.match(((await checkTos("bot", {}, "/v1/recommend", params, nonce)) as any).reason, /tos_missing/);
-  assert.match(((await checkTos("bot", { accept: "0x" + "00".repeat(32), salt }, "/v1/recommend", params, nonce)) as any).reason, /tos_mismatch/);
-  assert.match(((await checkTos("bot", { accept: h1 }, "/v1/recommend", params, nonce)) as any).reason, /tos_unbound/);
-  assert.match(((await checkTos("bot", { accept: h1, salt }, "/v1/recommend", { query: "other", k: 3 }, nonce)) as any).reason, /tos_unbound/, "different request => different nonce");
-  assert.match(((await checkTos("bot", { accept: h1, salt }, "/v1/recommend", params, toHex(randomBytes(32)))) as any).reason, /tos_unbound/);
-  assert.match(((await checkTos("advertiser", { accept: h1, salt }, "/v1/recommend", params, nonce)) as any).reason, /tos_mismatch/, "bot ToS is not the advertiser ToS");
-  await saveTos("bot", DEFAULT_TOS.bot + "\n7. DRAFT amendment.\n", "test edit");
-  assert.match(((await checkTos("bot", { accept: h1, salt }, "/v1/recommend", params, nonce)) as any).reason, /tos_stale: version 1 accepted, current is 2/);
-  await assert.rejects(saveTos("bot", "x".repeat(80), null), /DRAFT/);
+  assert.match(((await checkTos("agent", {}, "/v1/recommend", params, nonce)) as any).reason, /tos_missing/);
+  assert.match(((await checkTos("agent", { accept: "0x" + "00".repeat(32), salt }, "/v1/recommend", params, nonce)) as any).reason, /tos_mismatch/);
+  assert.match(((await checkTos("agent", { accept: h1 }, "/v1/recommend", params, nonce)) as any).reason, /tos_unbound/);
+  assert.match(((await checkTos("agent", { accept: h1, salt }, "/v1/recommend", { query: "other", k: 3 }, nonce)) as any).reason, /tos_unbound/, "different request => different nonce");
+  assert.match(((await checkTos("agent", { accept: h1, salt }, "/v1/recommend", params, toHex(randomBytes(32)))) as any).reason, /tos_unbound/);
+  assert.match(((await checkTos("advertiser", { accept: h1, salt }, "/v1/recommend", params, nonce)) as any).reason, /tos_mismatch/, "agent ToS is not the advertiser ToS");
+  await saveTos("agent", DEFAULT_TOS.agent + "\n7. DRAFT amendment.\n", "test edit");
+  assert.match(((await checkTos("agent", { accept: h1, salt }, "/v1/recommend", params, nonce)) as any).reason, /tos_stale: version 1 accepted, current is 2/);
+  await assert.rejects(saveTos("agent", "x".repeat(80), null), /DRAFT/);
 });

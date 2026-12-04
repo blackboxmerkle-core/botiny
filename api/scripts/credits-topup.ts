@@ -25,7 +25,7 @@ const N = Number(process.argv[2] ?? 3), rotate = process.argv.includes("--rotate
   const key = readFileSync(KF, "utf8").trim();
   const qs = ["x402 facilitator to settle USDC payments", "MCP server for browser automation", "hosted vector database for agent memory", "speech to text API payable with USDC"];
   for (let i = 0; i < N; i++) {
-    const res = await fetch(base + "/v1/recommend", { method: "POST", headers: { ...H, "content-type": "application/json", authorization: "Bearer " + key, "X-Bot-Id": "credits-check" }, body: JSON.stringify({ query: qs[i % qs.length], k: 3 }) });
+    const res = await fetch(base + "/v1/recommend", { method: "POST", headers: { ...H, "content-type": "application/json", authorization: "Bearer " + key, "X-Agent-Id": "credits-check" }, body: JSON.stringify({ query: qs[i % qs.length], k: 3 }) });
     const j: any = await res.json();
     console.log(JSON.stringify({ search_status: res.status, request_id: j.request_id, response_hash: j.response_hash, ranker: j.response?.ranker_version?.slice(0, 8), payment: j.payment ?? j.error,
       results: j.response?.results?.map((x: any) => `${x.rank}:${x.sponsored ? "S:" : ""}${x.listing_id}`) }));

@@ -2,8 +2,8 @@
 //
 // Design (chosen over "settle first, then commit"): the recommend transaction must commit BEFORE settlement so the
 // EIP-3009 nonce is reserved (replay protection) and the ranked response is pinned to its market_seq (replay MATCH).
-// Settling first would move the bot's money before we know the commit succeeds, and a commit failure after a
-// successful settlement would charge the bot for nothing. So we keep commit -> settle, and when settlement fails we
+// Settling first would move the agent's money before we know the commit succeeds, and a commit failure after a
+// successful settlement would charge the agent for nothing. So we keep commit -> settle, and when settlement fails we
 // run ONE follow-up transaction (MARKET_LOCK + CLICK_LEDGER_LOCK) that appends compensating rows:
 //   - balance_ledger 'impression_refund'      (+ the request's impression debits, per advertiser)
 //   - balance_ledger 'incentive_escrow_void'  (+ the request's click escrow, per advertiser)
@@ -12,7 +12,7 @@
 //   - requests.billing_status = 'voided' (voided_at, void_detail). The request/response rows and impressions stay for audit.
 // Everything is idempotent (unique partial indexes + billing_status guard). Ledgers stay append-only. The new rows
 // carry a later market_seq than any request already pinned, so replay of every logged request is unchanged.
-// If any incentive line of the request already accrued (should be impossible: the bot never received the links on
+// If any incentive line of the request already accrued (should be impossible: the agent never received the links on
 // a 402), nothing is reversed and the request is flagged billing_status='void_review' for an admin.
 import type { PoolClient } from "pg";
 import { pool } from "./db";

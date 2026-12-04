@@ -1,4 +1,4 @@
-// Prepaid search credits for searcher bots: same pattern as the advertiser prepaid balance (append-only ledger, x402 top-up
+// Prepaid search credits for searcher agents: same pattern as the advertiser prepaid balance (append-only ledger, x402 top-up
 // credited only after on-chain settlement, in-transaction non-negative check, no refunds). The API key is bound to the payer
 // wallet that paid the top-up; only its sha256 is stored and the key is returned exactly once.
 import { randomBytes } from "node:crypto";

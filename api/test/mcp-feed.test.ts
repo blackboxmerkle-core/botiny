@@ -1,5 +1,5 @@
 import { tosHashOf, DEFAULT_TOS } from "../src/tos";
-const TOSH = tosHashOf(DEFAULT_TOS.bot);
+const TOSH = tosHashOf(DEFAULT_TOS.agent);
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
@@ -49,7 +49,7 @@ test("mcp: search debits credits via the same path (logged, replayable); balance
   const s = r.structuredContent;
   assert.equal(s.payment.method, "credits"); assert.equal(s.payment.credit_balance_atomic, 1000);
   const row = (await pool.query("SELECT * FROM requests WHERE request_id=$1", [s.request_id])).rows[0];
-  assert.equal(row.payment_method, "credits"); assert.equal(row.response_hash, s.response_hash); assert.equal(row.bot_id, "mcp");
+  assert.equal(row.payment_method, "credits"); assert.equal(row.response_hash, s.response_hash); assert.equal(row.agent_id, "mcp");
   assert.equal((await pool.query("SELECT count(*)::int n FROM search_credit_ledger WHERE request_id=$1", [s.request_id])).rows[0].n, 1);
   assert.equal((await pool.query("SELECT count(*)::int n FROM impressions WHERE request_id=$1", [s.request_id])).rows[0].n, s.response.results.length);
   const rp = await (await fetch(`${base}/v1/requests/${s.request_id}/replay`)).json(); assert.equal(rp.match, true);

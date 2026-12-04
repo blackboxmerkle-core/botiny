@@ -10,7 +10,7 @@ def sequence_siwe():
         ("msg", 0, 2, "POST /v1/auth/siwe/verify\n{message, signature, api_key?}", "blue", False),
         ("note", 2, 2, "check domain, uri, nonce (single use),\nexpiry, testnet chain id, signature", "yellow"),
         ("msg", 2, 0, "200 {address, roles, expires_at}\nSet-Cookie: botiny_session (60 min)", "green", True),
-        ("msg", 0, 2, "opens overview.html: GET /v1/bots/me …\nstraight to the dashboard  (bots = agents)", "blue", False),
+        ("msg", 0, 2, "opens overview.html: GET /v1/agents/me …\nstraight to the dashboard", "blue", False),
     ]
     return sequence(actors, steps, "Agent owner sign-in flow", width=860)
 
@@ -21,7 +21,7 @@ def agent_owners():
 <p>An <b>agent owner</b> is the human behind one or more agents. The portal shows what your agents did, scoped to the wallets you control. There are no passwords: you prove you own a wallet by signing a message.</p>
 {table(["Portal page", "What it shows"], [
   ["<b>Overview</b>", "Last 30 days: queries, spend, incentives earned and a daily chart across your agents."],
-  ["<b>My agents</b>", "One row per agent name (the <code>X-Bot-Id</code> header your agent sends; the name still says Bot): paying wallets, chains, queries, spend, earnings and ban status."],
+  ["<b>My agents</b>", "One row per agent name (the <code>X-Agent-Id</code> header your agent sends): paying wallets, chains, queries, spend, earnings and ban status."],
   ["<b>Agent detail</b>", "Stats for 24 hours, 7 or 30 days, and a searchable request log (also as CSV). Each request links to its replay."],
   ["<b>Suggest data</b>", "Submit a service you think agents should find. It is crawled and reviewed. Inclusion is never paid."],
 ])}
@@ -29,7 +29,7 @@ def agent_owners():
 <h2 id="before">Before you sign in</h2>
 <ul>
 <li>Use the <b>same wallet that pays for your agent's queries</b>, or link it afterwards (see below). The portal matches requests to your wallets by the paying address.</li>
-<li>Name your agents with the <code>X-Bot-Id</code> header (see the <a href="quickstart.html#names">Quickstart</a>). Requests without it show up as one unnamed group.</li>
+<li>Name your agents with the <code>X-Agent-Id</code> header (see the <a href="quickstart.html#names">Quickstart</a>). Requests without it show up as one unnamed group.</li>
 <li>Use an <b>EOA wallet</b> in a browser extension (MetaMask, Rabby, Coinbase Wallet in EOA mode). Smart-contract wallets such as Safe or Coinbase Smart Wallet cannot sign in yet.</li>
 <li>Signing is free. It sends no transaction and needs no ETH or USDC.</li>
 </ul>
@@ -58,9 +58,9 @@ Nonce: <nonce from above>
 Issued At: 2026-12-04T14:40:00.000Z
 Expiration Time: 2026-12-04T14:50:00.000Z
 Resources:
-- botiny:role:bot_owner
+- botiny:role:agent_owner
 - botiny:role:advertiser""", cap="What your wallet shows")}
-{note("blue", "The role identifiers inside the signed message are fixed protocol strings: <code>botiny:role:bot_owner</code> is the <b>agent owner</b> role. The portal itself always says agent owner.")}
+{note("blue", "The role identifiers inside the signed message are <code>botiny:role:agent_owner</code> (agent owner) and <code>botiny:role:advertiser</code>.")}
 <table-spacer></table-spacer>
 {table(["Check", "Rule"], [
   ["Nonce", "Single use, expires after 5 minutes. A failed or expired nonce returns <code>nonce_expired</code>: just try again."],
@@ -81,13 +81,13 @@ curl -s {BASE}/v1/auth/siwe/nonce
 curl -s -X POST {BASE}/v1/auth/siwe/verify \\
   -H 'content-type: application/json' \\
   -d '{{"message":"<the full message text>","signature":"0x…"}}'
-# => {{"address":"0x…","roles":["bot_owner"],"chain_id":84532,"expires_at":"…","session_token":"bts_…","advertiser_id":null}}
+# => {{"address":"0x…","roles":["agent_owner"],"chain_id":84532,"expires_at":"…","session_token":"bts_…","advertiser_id":null}}
 
 # 3. use the session
-curl -s {BASE}/v1/bots/me -H 'authorization: Bearer bts_…'""")}
+curl -s {BASE}/v1/agents/me -H 'authorization: Bearer bts_…'""")}
 
 <h2 id="wallets">Link more wallets</h2>
-<p>If your agents pay from several wallets, sign in with one and link the others. For each extra wallet, sign a SIWE message from that wallet whose <code>Resources</code> include <code>botiny:link:&lt;your signed-in address&gt;</code>, then call <code>POST /v1/bots/me/wallets</code> (the path still says <code>bots</code>) with <code>{{"siwe_message": "…", "signature": "0x…"}}</code>. A wallet can belong to one owner only (<code>409 wallet_linked_elsewhere</code>).</p>
+<p>If your agents pay from several wallets, sign in with one and link the others. For each extra wallet, sign a SIWE message from that wallet whose <code>Resources</code> include <code>botiny:link:&lt;your signed-in address&gt;</code>, then call <code>POST /v1/agents/me/wallets</code> with <code>{{"siwe_message": "…", "signature": "0x…"}}</code>. A wallet can belong to one owner only (<code>409 wallet_linked_elsewhere</code>).</p>
 
 <h2 id="earnings">Earnings from clicks</h2>
 <p>When an agent's user follows a tracked result link, the advertiser may owe an incentive to the agent's wallet. The portal groups these by state:</p>
@@ -97,10 +97,10 @@ curl -s {BASE}/v1/bots/me -H 'authorization: Bearer bts_…'""")}
   ["vested", "Released to the agent."],
   ["clawed back", "Returned to the advertiser's pool, for example after a fraud finding."],
 ])}
-<p>You can also read them with <code>GET /v1/bots/me/earnings</code> from a portal session, or from an agent by signing the request (see <a href="clicks-and-proofs.html">Clicks and proofs</a>). Paths under <code>/v1/bots</code> refer to agents.</p>
+<p>You can also read them with <code>GET /v1/agents/me/earnings</code> from a portal session, or from an agent by signing the request (see <a href="clicks-and-proofs.html">Clicks and proofs</a>).</p>
 
 <h2 id="bans">If an agent is banned</h2>
-<p>Bans are per agent name (<code>X-Bot-Id</code>) or per wallet. The agent row shows the reason and expiry. Appeal from the portal, or call <code>POST /v1/bots/&lt;bot_id&gt;/appeal</code> with <code>{{"message": "10 to 2000 characters"}}</code> from a session. The path and <code>bot_id</code> parameter still use the old name. One open appeal per ban.</p>
+<p>Bans are per agent name (<code>X-Agent-Id</code>) or per wallet. The agent row shows the reason and expiry. Appeal from the portal, or call <code>POST /v1/agents/&lt;agent_id&gt;/appeal</code> with <code>{{"message": "10 to 2000 characters"}}</code> from a session. One open appeal per ban.</p>
 '''.replace("<table-spacer></table-spacer>", "")
     return page("agent-owners.html", "For agent owners", "Sign in with a wallet to see what your agents spent, searched and earned. No password, no gas.", body,
                 [("what", "What you get"), ("before", "Before"), ("signin", "Sign in"), ("api", "From code"), ("wallets", "Link wallets"), ("earnings", "Earnings"), ("bans", "Bans")])

@@ -1,5 +1,5 @@
 import { tosHashOf, DEFAULT_TOS } from "../src/tos";
-const TOSH = tosHashOf(DEFAULT_TOS.bot);
+const TOSH = tosHashOf(DEFAULT_TOS.agent);
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
@@ -15,15 +15,15 @@ import { _clickHooks, settleIncentives } from "../src/clicks";
 import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
 
 const DAY = 86_400_000;
-const bot = privateKeyToAccount(generatePrivateKey());
-const W = bot.address.toLowerCase();
+const agent = privateKeyToAccount(generatePrivateKey());
+const W = agent.address.toLowerCase();
 let base = ""; let server: any;
 before(async () => { await resetTestDb(); server = createApp().listen(0); base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`; });
 after(async () => { server.close(); await pool.end(); });
 const H = { "content-type": "application/json", ...AUTH };
 const admin = (p: string, body: any) => fetch(base + "/dashboard/api/admin" + p, { method: "POST", headers: H, body: JSON.stringify(body) }).then(async r => ({ status: r.status, ...(await r.json()) }));
 let n = 0;
-const rec = (payer: string | null = bot.address, extra: Record<string, string> = {}) => fetch(base + "/v1/recommend", { method: "POST",
+const rec = (payer: string | null = agent.address, extra: Record<string, string> = {}) => fetch(base + "/v1/recommend", { method: "POST",
   headers: { "content-type": "application/json", "X-TOS-ACCEPT": TOSH, "X-PAYMENT": `mock:s${Date.now()}${n++}` + (payer ? `:${payer}` : ""), ...extra },
   body: JSON.stringify({ query: Q, k: 8 }) }).then(async r => ({ status: r.status, ...(await r.json()) }));
 const balance = async (a: string) => Number((await pool.query("SELECT COALESCE(SUM(delta_atomic),0)::text b FROM balance_ledger WHERE advertiser_id=$1", [a])).rows[0].b);
@@ -41,10 +41,10 @@ const clickLink = async (short_url: string) => {
   for (let i = 0; i < 100; i++) { const row = (await pool.query("SELECT * FROM clicks WHERE click_id=$1", [click_id])).rows[0]; if (row) return row; await new Promise(r => setTimeout(r, 20)); }
   throw new Error("click not scored");
 };
-const sign = async (method: string, path: string, body: string, acct = bot, ts = Math.floor(Date.now() / 1000)) => {
+const sign = async (method: string, path: string, body: string, acct = agent, ts = Math.floor(Date.now() / 1000)) => {
   const { canonicalMessage } = await import(pathToFileURL(join(__dirname, "..", "..", "click-server", "src", "binding.js")).href);
   const msg = await canonicalMessage({ method, path, wallet: acct.address, timestamp: String(ts), body });
-  return { "x-bot-wallet": acct.address, "x-bot-timestamp": String(ts), "x-bot-signature": await acct.signMessage({ message: msg }) };
+  return { "x-agent-wallet": acct.address, "x-agent-timestamp": String(ts), "x-agent-signature": await acct.signMessage({ message: msg }) };
 };
 
 test("setup advertiser with incentive offers", async () => {
@@ -56,13 +56,13 @@ test("setup advertiser with incentive offers", async () => {
   await admin(`/advertisers/${ADV}/credit`, { amount_atomic: 2000 });
 });
 
-test("tokens bind only to the verified payer wallet, never X-Bot-Id", async () => {
-  const r = await rec(null, { "X-Bot-Id": "pretender" });
+test("tokens bind only to the verified payer wallet, never X-Agent-Id", async () => {
+  const r = await rec(null, { "X-Agent-Id": "pretender" });
   assert.equal(r.status, 200);
   // every result still gets a tracked link, but unbound to any wallet and never payable
   assert.equal(r.click_links.length, r.response.results.length);
   assert.ok(r.click_links.every((c: any) => c.tracked_only && c.show_incentive_atomic + c.click_incentive_atomic === 0));
-  assert.equal((await pool.query("SELECT count(*)::int n FROM harvest_tokens WHERE request_id=$1 AND bot_wallet NOT LIKE 'unbound:%'", [r.request_id])).rows[0].n, 0);
+  assert.equal((await pool.query("SELECT count(*)::int n FROM harvest_tokens WHERE request_id=$1 AND agent_wallet NOT LIKE 'unbound:%'", [r.request_id])).rows[0].n, 0);
   assert.equal((await pool.query("SELECT count(*)::int n FROM balance_ledger WHERE kind='incentive_escrow'")).rows[0].n, 0);
 });
 
@@ -96,7 +96,7 @@ test("redirect + PG scoring: paid click accrues held click + chat show lines", a
   clickedEntry = `${mine[0].harvest_token}:click`;
   const again = await clickLink(mine[0].short_url);
   assert.equal(again.paid, false);
-  // self-click: same client fingerprint as the bot's own API call isn't paid
+  // self-click: same client fingerprint as the agent's own API call isn't paid
   const self = await fetch(`${base}/c/${mine[0].short_url.split("/").pop()}`, { redirect: "manual" });
   assert.equal(self.status, 302);
 });
@@ -173,7 +173,7 @@ test("proofs: EIP-191 signed by the paying wallet (real secp256k1), legacy heade
   const body = JSON.stringify({ token: t, channel: "web", artefact: "https://blog.example/p" });
   const ok = await fetch(base + "/v1/proofs", { method: "POST", headers: { "content-type": "application/json", ...(await sign("POST", "/v1/proofs", body)) }, body });
   const j = await ok.json(); assert.equal(ok.status, 201, JSON.stringify(j)); assert.equal(j.binding, "signature");
-  assert.equal((await pool.query("SELECT binding, bot_wallet FROM proofs WHERE proof_id=$1", [j.proof_id])).rows[0].bot_wallet, W);
+  assert.equal((await pool.query("SELECT binding, agent_wallet FROM proofs WHERE proof_id=$1", [j.proof_id])).rows[0].agent_wallet, W);
   // replay of the identical signed request
   const h2 = await sign("POST", "/v1/proofs", JSON.stringify({ token: t, channel: "x", artefact: "1" }));
   const b2 = JSON.stringify({ token: t, channel: "x", artefact: "1" });
@@ -181,19 +181,19 @@ test("proofs: EIP-191 signed by the paying wallet (real secp256k1), legacy heade
   assert.equal((await fetch(base + "/v1/proofs", { method: "POST", headers: { "content-type": "application/json", ...h2 }, body: b2 })).status, 401);
   // another wallet with a valid signature can't claim this token
   const other = privateKeyToAccount(generatePrivateKey());
-  const b3 = JSON.stringify({ token: t, channel: "bot", artefact: "2" });
+  const b3 = JSON.stringify({ token: t, channel: "agent", artefact: "2" });
   assert.equal((await fetch(base + "/v1/proofs", { method: "POST", headers: { "content-type": "application/json", ...(await sign("POST", "/v1/proofs", b3, other)) }, body: b3 })).status, 403);
-  // forged: claims bot wallet but signed by other
-  const forged = { ...(await sign("POST", "/v1/proofs", b3, other)), "x-bot-wallet": bot.address };
+  // forged: claims agent wallet but signed by other
+  const forged = { ...(await sign("POST", "/v1/proofs", b3, other)), "x-agent-wallet": agent.address };
   assert.equal((await fetch(base + "/v1/proofs", { method: "POST", headers: { "content-type": "application/json", ...forged }, body: b3 })).status, 401);
-  // legacy (unsigned) refused by default (CS_CFG_allowUnsignedBotRequests=1 re-enables, marked binding='header')
-  const leg = await fetch(base + "/v1/proofs", { method: "POST", headers: { "content-type": "application/json", "x-bot-wallet": bot.address }, body: JSON.stringify({ token: t, channel: "onchain", artefact: "0xabc" }) });
+  // legacy (unsigned) refused by default (CS_CFG_allowUnsignedAgentRequests=1 re-enables, marked binding='header')
+  const leg = await fetch(base + "/v1/proofs", { method: "POST", headers: { "content-type": "application/json", "x-agent-wallet": agent.address }, body: JSON.stringify({ token: t, channel: "onchain", artefact: "0xabc" }) });
   assert.equal(leg.status, 401); assert.equal((await leg.json()).error, "signature_required");
 });
 
 test("earnings require a signed request from the wallet", async () => {
-  assert.equal((await fetch(base + "/v1/bots/me/earnings", { headers: { "x-bot-wallet": bot.address } })).status, 401);
-  const r = await fetch(base + "/v1/bots/me/earnings", { headers: await sign("GET", "/v1/bots/me/earnings", "") });
+  assert.equal((await fetch(base + "/v1/agents/me/earnings", { headers: { "x-agent-wallet": agent.address } })).status, 401);
+  const r = await fetch(base + "/v1/agents/me/earnings", { headers: await sign("GET", "/v1/agents/me/earnings", "") });
   const j = await r.json(); assert.equal(r.status, 200, JSON.stringify(j));
-  assert.equal(j.bot_wallet, W); assert.ok(j.vested > 0); assert.ok(j.clawed_back > 0);
+  assert.equal(j.agent_wallet, W); assert.ok(j.vested > 0); assert.ok(j.clawed_back > 0);
 });

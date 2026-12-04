@@ -1,5 +1,5 @@
 import { tosHashOf, DEFAULT_TOS } from "../src/tos";
-const TOSH = tosHashOf(DEFAULT_TOS.bot), TOSA = tosHashOf(DEFAULT_TOS.advertiser);
+const TOSH = tosHashOf(DEFAULT_TOS.agent), TOSA = tosHashOf(DEFAULT_TOS.advertiser);
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
@@ -122,11 +122,11 @@ test("advertiser API: auth, balance view, bid cap, ownership, x402 top-up (mock)
   await admin("/listings/" + L1, { paused: false });
 });
 
-test("Try-a-search (mock mode) as a sim bot + bot history; admin state requires auth", async () => {
-  const t = await (await fetch(base + "/dashboard/api/try", { method: "POST", headers: H, body: JSON.stringify({ bot_id: "dev-bot", query: Q, k: 3 }) })).json();
+test("Try-a-search (mock mode) as a sim agent + agent history; admin state requires auth", async () => {
+  const t = await (await fetch(base + "/dashboard/api/try", { method: "POST", headers: H, body: JSON.stringify({ agent_id: "dev-agent", query: Q, k: 3 }) })).json();
   assert.equal(t.status, 200); assert.ok(t.request_id && t.response_hash); assert.equal(t.payment.payment_status, "settled");
-  assert.equal((await fetch(base + "/dashboard/api/try", { method: "POST", headers: H, body: JSON.stringify({ bot_id: "evil-bot", query: Q }) })).status, 400);
-  const h = await (await fetch(base + "/dashboard/api/bots/dev-bot/history", { headers: AUTH })).json();
+  assert.equal((await fetch(base + "/dashboard/api/try", { method: "POST", headers: H, body: JSON.stringify({ agent_id: "evil-agent", query: Q }) })).status, 400);
+  const h = await (await fetch(base + "/dashboard/api/agents/dev-agent/history", { headers: AUTH })).json();
   assert.equal(h[0].request_id, t.request_id); assert.ok(h[0].results.length > 0);
   assert.equal((await fetch(base + "/dashboard/api/admin/state")).status, 401);
   const s = await (await fetch(base + "/dashboard/api/admin/state", { headers: AUTH })).json();

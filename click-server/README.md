@@ -17,7 +17,7 @@ Background specs (outside this repo): `Click_Server_Spec.md`, `Incentive_Math_Mo
 - `src/worker.js` — `fetch(request, env, ctx)` handler: `GET /:code`, `GET /:code/preview`, `GET /r/:token`, `POST /v1/proofs`, `GET /.well-known/botiny-keys`. 302 first; logging via `ctx.waitUntil`.
 - `src/node-server.js` — local adapter on 127.0.0.1 with an ephemeral key and an in-memory store.
 - `src/pg-store.js` — Postgres store used by the API under `CLICK_LEDGER_LOCK`.
-- `src/binding.js` — EIP-191 signed bot requests (`X-Bot-Wallet`, `X-Bot-Timestamp`, `X-Bot-Signature`). Unsigned proofs are off by default.
+- `src/binding.js` — EIP-191 signed agent requests (`X-Agent-Wallet`, `X-Agent-Timestamp`, `X-Agent-Signature`). Unsigned proofs are off by default.
 - `db/schema.sql` — applied only to `clickserver_test` in this package; production tables are created by the API migrations.
 
 `npm test` (node:test, no deps). `npm start` runs the local adapter.
@@ -28,11 +28,11 @@ Background specs (outside this repo): `Click_Server_Spec.md`, `Incentive_Math_Mo
 
 ### Every result is tracked (migration 0004)
 
-Every ranked result, for every searching bot, gets a unique `short_url` and `track_url` (in the sibling `click_links` field, outside the hashed `response`) — not only incentivised rows.
+Every ranked result, for every searching agent, gets a unique `short_url` and `track_url` (in the sibling `click_links` field, outside the hashed `response`) — not only incentivised rows.
 
 - Rows inside the curated incentive set keep offers, caps, pool/pacing, escrow and the no-refund policy.
 - Rows outside it, and every row when incentives are off, are **tracking-only**: amounts 0, no escrow, no ledger rows. Clicks redirect normally and are recorded as class `tracked` (never paid).
-- Preview / bot / expired / too-fast / burst / self classification still runs so analytics can exclude them. Self-clicks on tracking-only links do not add fraud strikes.
+- Preview / automated / expired / too-fast / burst / self classification still runs so analytics can exclude them. Self-clicks on tracking-only links do not add fraud strikes.
 - If there is no `CLICK_SIGNING_KEY_JWK`, links are signed by a per-process ephemeral key and are all tracking-only. The stored `harvest_tokens` row is the authority, so those links still resolve after a restart. The ephemeral key is not published in JWKS.
 - Dashboard → API usage → “Result click analytics”.
 

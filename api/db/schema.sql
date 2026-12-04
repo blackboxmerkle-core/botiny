@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS listings (
   kind             TEXT NOT NULL DEFAULT 'service', -- x402 | mcp | devtool | service
   tags             TEXT[] NOT NULL DEFAULT '{}',
   source_url       TEXT,                            -- provenance of seeded facts
-  cpi_micro_usdc   BIGINT NOT NULL DEFAULT 0,       -- price per bot impression (6dp USDC atomic units)
+  cpi_micro_usdc   BIGINT NOT NULL DEFAULT 0,       -- price per agent impression (6dp USDC atomic units)
   embedding_model  TEXT NOT NULL,
   embedding        vector(256) NOT NULL,
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -64,9 +64,9 @@ CREATE TABLE IF NOT EXISTS api_log (
 );
 CREATE INDEX IF NOT EXISTS api_log_at_idx ON api_log(at);
 
--- per-bot attribution (X-Bot-Id header; untrusted label, not authentication)
-ALTER TABLE requests ADD COLUMN IF NOT EXISTS bot_id TEXT;
-ALTER TABLE api_log  ADD COLUMN IF NOT EXISTS bot_id TEXT;
+-- per-agent attribution (X-Agent-Id header; untrusted label, not authentication)
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS agent_id TEXT;
+ALTER TABLE api_log  ADD COLUMN IF NOT EXISTS agent_id TEXT;
 
 -- ===== Advertiser marketplace (v2) =====
 -- Versioned admin settings; each request pins settings_version. Append-only.
@@ -135,7 +135,7 @@ CREATE TABLE IF NOT EXISTS payment_nonces (        -- replay guard (also checked
   PRIMARY KEY (chain_id, payer, nonce)
 );
 CREATE TABLE IF NOT EXISTS tos_versions (          -- append-only; each admin edit = new version
-  kind       TEXT NOT NULL,                        -- bot | advertiser
+  kind       TEXT NOT NULL,                        -- agent | advertiser
   version    INT  NOT NULL,
   body       TEXT NOT NULL,
   sha256     TEXT NOT NULL,                        -- 0x-prefixed sha256 of body (utf8)
@@ -172,8 +172,8 @@ CREATE TABLE IF NOT EXISTS admin_audit (
 );
 CREATE TABLE IF NOT EXISTS bans (
   ban_id     SERIAL PRIMARY KEY,
-  kind       TEXT NOT NULL CHECK (kind IN ('bot','wallet','ip')),
-  value      TEXT NOT NULL,                 -- bot id | checksummed address (stored lowercase) | IP or CIDR
+  kind       TEXT NOT NULL CHECK (kind IN ('agent','wallet','ip')),
+  value      TEXT NOT NULL,                 -- agent id | checksummed address (stored lowercase) | IP or CIDR
   reason     TEXT NOT NULL,
   expires_at TIMESTAMPTZ,
   created_by TEXT NOT NULL,

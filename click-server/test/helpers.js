@@ -23,8 +23,8 @@ export function ranked({ clusters = 5, perCluster = 1, show = 2500, click = 2500
   return out;
 }
 export async function issue(engine, opts = {}) {
-  const { now = T0, channel = 'chat', bot = '0xbot', r = ranked() } = opts;
-  return engine.issueSet({ set_id: opts.set_id ?? `S${++n}`, request_id: `R${n}`, bot_wallet: bot, channel, ranked: r, now });
+  const { now = T0, channel = 'chat', agent = '0xagent', r = ranked() } = opts;
+  return engine.issueSet({ set_id: opts.set_id ?? `S${++n}`, request_id: `R${n}`, agent_wallet: agent, channel, ranked: r, now });
 }
 let ip = 1;
 export const freshIp = () => `81.${(ip >> 8) & 255}.${ip++ & 255}.7`;

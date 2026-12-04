@@ -4,7 +4,7 @@ import { entries } from '../src/ledger.js';
 import { generateKeyPair } from '../src/token.js';
 import { ClickEngine } from '../src/engine.js';
 
-const issueAll = (engine, o = {}) => engine.issueSet({ set_id: o.set_id ?? 'SA' + Math.random(), request_id: 'RA', bot_wallet: '0xbot', channel: o.channel ?? 'chat',
+const issueAll = (engine, o = {}) => engine.issueSet({ set_id: o.set_id ?? 'SA' + Math.random(), request_id: 'RA', agent_wallet: '0xagent', channel: o.channel ?? 'chat',
   ranked: o.r, now: T0, trackAll: true, incentives: o.incentives ?? true });
 
 test('trackAll: every ranked row gets a unique link; curation-dropped rows are zero-incentive tracking-only', async () => {
@@ -36,9 +36,9 @@ test('tracking-only click: recorded as tracked, never paid, no ledger, no show u
   const t = s.results.find(x => x.tracked_only).harvest_token;
   const c = await click(engine, t);
   assert.equal(c.class, 'tracked'); assert.equal(c.paid, false);
-  assert.equal((await entries(store, { bot_wallet: '0xbot' })).length, 0);
-  assert.equal((await click(engine, t, { ua: 'curl/8.0' })).class, 'bot');
-  await engine.noteBotApiCall('0xbot', { ip: '90.9.9.1', ua: BROWSER.ua, acceptLanguage: 'en-GB' }, T0);
+  assert.equal((await entries(store, { agent_wallet: '0xagent' })).length, 0);
+  assert.equal((await click(engine, t, { ua: 'curl/8.0' })).class, 'automated');
+  await engine.noteAgentApiCall('0xagent', { ip: '90.9.9.1', ua: BROWSER.ua, acceptLanguage: 'en-GB' }, T0);
   assert.equal((await click(engine, t, { ip: '90.9.9.2' })).class, 'self'); assert.equal(store.strikes.length, 0);
   // incentivised row in the same set still pays normally
   const paid = s.results.find(x => !x.tracked_only && x.click_incentive_atomic > 0);
@@ -62,5 +62,5 @@ test('zero-amount in-set link with no show gate is tracked (never consumes paid 
   const s2 = await issueAll(engine, { r: r2 });
   const c = await click(engine, s2.results[0].harvest_token);
   assert.equal(c.class, 'paid_candidate');
-  assert.ok((await entries(store, { bot_wallet: '0xbot' })).some(e => e.line === 'show' || String(e.entry_id).endsWith(':show')));
+  assert.ok((await entries(store, { agent_wallet: '0xagent' })).some(e => e.line === 'show' || String(e.entry_id).endsWith(':show')));
 });

@@ -7,12 +7,12 @@ const q = async (sql: string, p: any[] = []) => (await pool.query(sql, p)).rows;
 
 // Unified ledger. All amounts in USDC atomic units (6dp). Testnet only.
 const LEDGER = `
-  SELECT r.received_at AS at, 'bot_query_payment' AS type, r.payment_status AS status, r.payment_mode AS mode,
+  SELECT r.received_at AS at, 'agent_query_payment' AS type, r.payment_status AS status, r.payment_mode AS mode,
          r.payer AS counterparty, r.payment_amount_atomic AS amount_atomic, r.request_id, r.settle_tx, NULL::text AS listing_id,
-         NULL::int AS rank, NULL::text AS kind, r.bot_id, r.payment_network AS network, r.settle_via, r.tos_version
-    FROM requests r WHERE r.payment_method='per_query'   -- credit-debited queries are prepaid: the cash is the bot_credit_topup row
+         NULL::int AS rank, NULL::text AS kind, r.agent_id, r.payment_network AS network, r.settle_via, r.tos_version
+    FROM requests r WHERE r.payment_method='per_query'   -- credit-debited queries are prepaid: the cash is the agent_credit_topup row
   UNION ALL
-  SELECT c.created_at, CASE c.kind WHEN 'topup_x402' THEN 'bot_credit_topup' ELSE 'bot_credit_admin' END, CASE c.kind WHEN 'topup_x402' THEN 'settled' ELSE 'credited' END,
+  SELECT c.created_at, CASE c.kind WHEN 'topup_x402' THEN 'agent_credit_topup' ELSE 'agent_credit_admin' END, CASE c.kind WHEN 'topup_x402' THEN 'settled' ELSE 'credited' END,
          CASE c.kind WHEN 'topup_x402' THEN COALESCE(NULLIF(c.note,''),'x402') ELSE 'offchain' END, c.wallet, c.delta_atomic, NULL, c.settle_tx, NULL, NULL, NULL, NULL,
          c.payment_network, c.settle_via, c.tos_version
     FROM search_credit_ledger c WHERE c.kind IN ('topup_x402','admin_credit')
@@ -28,7 +28,7 @@ const LEDGER = `
     FROM balance_ledger b WHERE b.kind IN ('topup_x402','admin_credit')
   UNION ALL
   SELECT b.created_at, 'advertiser_impression_charge', 'consumed', 'offchain', b.advertiser_id, -b.delta_atomic, b.request_id, NULL,
-         b.listing_id, i.rank, l.kind, rq.bot_id, NULL, NULL, NULL
+         b.listing_id, i.rank, l.kind, rq.agent_id, NULL, NULL, NULL
     FROM balance_ledger b JOIN listings l USING (listing_id) JOIN requests rq USING (request_id)
     LEFT JOIN impressions i ON i.request_id=b.request_id AND i.listing_id=b.listing_id
    WHERE b.kind='impression_debit'`;
@@ -39,7 +39,7 @@ function filters(qs: any) {
   if (qs.to) { p.push(qs.to); w.push(`at < $${p.length}::date + 1`); }
   if (qs.type) { p.push(qs.type); w.push(`type = $${p.length}`); }
   if (qs.status) { p.push(qs.status); w.push(`status = $${p.length}`); }
-  if (qs.bot) { if (qs.bot === "(none)") w.push("bot_id IS NULL"); else { p.push(qs.bot); w.push(`bot_id = $${p.length}`); } }
+  if (qs.agent) { if (qs.agent === "(none)") w.push("agent_id IS NULL"); else { p.push(qs.agent); w.push(`agent_id = $${p.length}`); } }
   if (qs.network) { p.push(qs.network); w.push(`network = $${p.length}`); }
   if (qs.mode) { p.push(qs.mode); w.push(`mode = $${p.length}`); }
   return { where: w.length ? "WHERE " + w.join(" AND ") : "", params: p };
@@ -63,19 +63,19 @@ export function financialsRouter() {
       x.onchain = x.type === "advertiser_impression_charge" ? "n/a (debit of prepaid balance)" : x.type === "advertiser_admin_credit" ? "n/a (manual credit, no funds moved)"
         : x.mode === "mock" ? "n/a (mock)" : x.settle_tx ? (chain.receipts[x.settle_tx] ?? "unknown") : "none";
     }
-    const bot = typeof req.query.bot === "string" && req.query.bot ? req.query.bot : null;
-    const bc = bot === "(none)" ? " AND bot_id IS NULL" : bot ? ` AND bot_id = '${bot.replace(/[^A-Za-z0-9._:-]/g, "")}'` : "";
+    const agent = typeof req.query.agent === "string" && req.query.agent ? req.query.agent : null;
+    const bc = agent === "(none)" ? " AND agent_id IS NULL" : agent ? ` AND agent_id = '${agent.replace(/[^A-Za-z0-9._:-]/g, "")}'` : "";
     // Totals: London calendar day for "today".
     const win = (cond: string) => q(`SELECT
-        count(*) FILTER (WHERE type='bot_query_payment')::int AS paid_queries,
-        coalesce(sum(amount_atomic) FILTER (WHERE type='bot_query_payment'),0)::text AS query_gross,
-        coalesce(sum(amount_atomic) FILTER (WHERE type='bot_query_payment' AND status='settled'),0)::text AS query_settled,
-        coalesce(sum(amount_atomic) FILTER (WHERE type='bot_query_payment' AND status='verified'),0)::text AS query_pending,
-        coalesce(sum(amount_atomic) FILTER (WHERE type='bot_query_payment' AND status='settle_failed'),0)::text AS query_failed,
-        coalesce(sum(amount_atomic) FILTER (WHERE type='bot_query_payment' AND mode='x402' AND status='settled'),0)::text AS query_settled_onchain,
+        count(*) FILTER (WHERE type='agent_query_payment')::int AS paid_queries,
+        coalesce(sum(amount_atomic) FILTER (WHERE type='agent_query_payment'),0)::text AS query_gross,
+        coalesce(sum(amount_atomic) FILTER (WHERE type='agent_query_payment' AND status='settled'),0)::text AS query_settled,
+        coalesce(sum(amount_atomic) FILTER (WHERE type='agent_query_payment' AND status='verified'),0)::text AS query_pending,
+        coalesce(sum(amount_atomic) FILTER (WHERE type='agent_query_payment' AND status='settle_failed'),0)::text AS query_failed,
+        coalesce(sum(amount_atomic) FILTER (WHERE type='agent_query_payment' AND mode='x402' AND status='settled'),0)::text AS query_settled_onchain,
         coalesce(sum(amount_atomic) FILTER (WHERE type='advertiser_impression_charge'),0)::text AS ad_fees,
         count(*) FILTER (WHERE type='advertiser_impression_charge')::int AS charged_impressions,
-        coalesce(sum(amount_atomic) FILTER (WHERE type='bot_credit_topup' AND status='settled'),0)::text AS credit_topups_settled,
+        coalesce(sum(amount_atomic) FILTER (WHERE type='agent_credit_topup' AND status='settled'),0)::text AS credit_topups_settled,
         coalesce(sum(amount_atomic) FILTER (WHERE type='data_feed_purchase'),0)::text AS feed_purchases,
         coalesce(sum(amount_atomic) FILTER (WHERE type='advertiser_topup' AND mode='x402'),0)::text AS topups_onchain,
         coalesce(sum(amount_atomic) FILTER (WHERE type='advertiser_topup' AND mode<>'x402'),0)::text AS topups_mock,
@@ -91,8 +91,8 @@ export function financialsRouter() {
     const liability = { outstanding_prepaid_atomic: liab.total, ever_topped_up_onchain_atomic: liab.funded_onchain,
       per_advertiser: await q(`SELECT advertiser_id AS key, SUM(delta_atomic)::text AS atomic FROM balance_ledger GROUP BY 1 ORDER BY SUM(delta_atomic) DESC`) };
     const series = await q(`SELECT to_char(date_trunc('hour', at AT TIME ZONE 'Europe/London'),'YYYY-MM-DD HH24:00') AS bucket,
-        coalesce(sum(amount_atomic) FILTER (WHERE type='bot_query_payment' AND status='settled'),0)::text AS settled,
-        coalesce(sum(amount_atomic) FILTER (WHERE type='bot_query_payment' AND status<>'settled'),0)::text AS unsettled,
+        coalesce(sum(amount_atomic) FILTER (WHERE type='agent_query_payment' AND status='settled'),0)::text AS settled,
+        coalesce(sum(amount_atomic) FILTER (WHERE type='agent_query_payment' AND status<>'settled'),0)::text AS unsettled,
         coalesce(sum(amount_atomic) FILTER (WHERE type='advertiser_impression_charge'),0)::text AS ad_accrued,
         coalesce(sum(amount_atomic) FILTER (WHERE type='advertiser_topup'),0)::text AS topups
       FROM (${LEDGER}) x WHERE at > now() - interval '7 days'${bc} GROUP BY 1 ORDER BY 1`);
@@ -104,9 +104,9 @@ export function financialsRouter() {
           count(*) FILTER (WHERE status='settled')::int AS settled, count(*) FILTER (WHERE status='settle_failed')::int AS failed,
           coalesce(sum(amount_atomic) FILTER (WHERE status='settled'),0)::text AS atomic,
           count(*) FILTER (WHERE settle_via='facilitator-fallback')::int AS via_fallback, count(*) FILTER (WHERE settle_via='self')::int AS via_self
-        FROM (${LEDGER}) x WHERE type IN ('bot_query_payment','advertiser_topup') GROUP BY 1 ORDER BY sum(amount_atomic) FILTER (WHERE status='settled') DESC NULLS LAST`),
+        FROM (${LEDGER}) x WHERE type IN ('agent_query_payment','advertiser_topup') GROUP BY 1 ORDER BY sum(amount_atomic) FILTER (WHERE status='settled') DESC NULLS LAST`),
       by_payer: await q(`SELECT payer AS key, payment_mode AS mode, count(*)::int AS queries, sum(payment_amount_atomic)::text AS atomic FROM requests GROUP BY 1,2 ORDER BY sum(payment_amount_atomic) DESC LIMIT 20`),
-      by_bot: await q(`SELECT coalesce(bot_id,'(none)') AS key, count(*)::int AS queries, sum(payment_amount_atomic)::text AS atomic,
+      by_agent: await q(`SELECT coalesce(agent_id,'(none)') AS key, count(*)::int AS queries, sum(payment_amount_atomic)::text AS atomic,
           count(*) FILTER (WHERE payment_status='settled')::int AS settled, count(*) FILTER (WHERE payment_status<>'settled')::int AS not_settled
           FROM requests GROUP BY 1 ORDER BY sum(payment_amount_atomic) DESC`),
       by_rank: await q(`SELECT rank AS key, count(*)::int AS impressions, count(*) FILTER (WHERE sponsored)::int AS sponsored, sum(charge_micro_usdc)::text AS atomic FROM impressions GROUP BY 1 ORDER BY 1`),
@@ -118,7 +118,7 @@ export function financialsRouter() {
         gas: MODE === "mock" && !req.query.gas ? [] : await gasStatus().catch(() => []) },
       totals, liability, series, distributions, ledger: rows,
       notes: {
-        real_onchain: "bot_query_payment and advertiser_topup rows with mode=x402, status=settled and tx receipt 'success' are real Base Sepolia TESTNET USDC transfers to the payee.",
+        real_onchain: "agent_query_payment and advertiser_topup rows with mode=x402, status=settled and tx receipt 'success' are real Base Sepolia TESTNET USDC transfers to the payee.",
         prepaid_debits: "advertiser_impression_charge rows debit the advertiser's prepaid balance (already received on-chain via top-ups, or manually credited by admin); no per-impression chain transaction.",
         admin_credits: "advertiser_admin_credit rows are manual test credits: no funds moved on-chain, but they are spendable balance.",
         liability: "Outstanding prepaid liability = sum of all balance-ledger entries (credits minus consumed impression charges); owed to advertisers until consumed.",
@@ -128,7 +128,7 @@ export function financialsRouter() {
   });
   r.get("/api/financials.csv", async (req, res) => {
     const rows = await ledger(req.query, 100000);
-    const cols = ["at", "bot_id", "type", "status", "mode", "counterparty", "amount_atomic", "amount_usdc", "request_id", "settle_tx", "listing_id", "rank", "kind"];
+    const cols = ["at", "agent_id", "type", "status", "mode", "counterparty", "amount_atomic", "amount_usdc", "request_id", "settle_tx", "listing_id", "rank", "kind"];
     const cell = (v: any) => { const s = v == null ? "" : v instanceof Date ? v.toISOString() : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
     const csv = [cols.join(","), ...rows.map(x => cols.map(c => cell(c === "amount_usdc" ? (Number(x.amount_atomic) / 1e6).toFixed(6) : x[c])).join(","))].join("\n");
     res.set("content-type", "text/csv").set("content-disposition", `attachment; filename="botiny-ledger-testnet.csv"`).send(csv + "\n");

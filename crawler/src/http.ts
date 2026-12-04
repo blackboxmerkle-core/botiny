@@ -1,7 +1,7 @@
 import { q } from "./db";
 import { safeFetch } from "./safe-fetch";
 /** Identifying UA with contact URL. */
-export const UA = process.env.CRAWLER_UA ?? "BotinyCrawler/0.1 (+https://github.com/blackboxmerkle-core/botiny; bot-service discovery; contact via repo issues)";
+export const UA = process.env.CRAWLER_UA ?? "BotinyCrawler/0.1 (+https://github.com/blackboxmerkle-core/botiny; agent-service discovery; contact via repo issues)";
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 /** Per-host politeness: serialise by host using crawl_hosts.next_allowed_at (works across workers). */

@@ -33,9 +33,9 @@ test('14-day holdback then vest; clawback only within holdback', async () => {
   const { engine, store } = await setup(); const s = await issue(engine);
   const c = await click(engine, s.results[0].harvest_token);
   assert.equal((await releaseDue(store, T0 + 13 * DAY)).length, 0);
-  assert.equal((await balances(store, '0xbot')).vested, 0);
+  assert.equal((await balances(store, '0xagent')).vested, 0);
   const rel = (await releaseDue(store, T0 + 14 * DAY + 60_000));
-  assert.equal(rel.length, 6); assert.equal((await balances(store, '0xbot')).held, 0);
+  assert.equal(rel.length, 6); assert.equal((await balances(store, '0xagent')).held, 0);
   await assert.rejects(engine.clawbackClick(c.click_id, T0 + 15 * DAY, 'late'), /already vested/);
 });
 test('clawback of gating click reverses its click + the chat shows it unlocked', async () => {
@@ -43,7 +43,7 @@ test('clawback of gating click reverses its click + the chat shows it unlocked',
   const c = await click(engine, s.results[0].harvest_token);
   const out = await engine.clawbackClick(c.click_id, T0 + 3 * DAY, 'provider_report');
   assert.equal(out.length, 6);
-  const b = (await balances(store, '0xbot')); assert.equal(b.held, 0); assert.ok(b.clawed_back > 0);
+  const b = (await balances(store, '0xagent')); assert.equal(b.held, 0); assert.ok(b.clawed_back > 0);
   assert.equal((await releaseDue(store, T0 + 30 * DAY)).length, 0);
   assert.ok(store.incentiveLedger.filter(r => r.kind === 'clawback').every(r => r.delta_atomic < 0));
 });
@@ -53,31 +53,31 @@ test('clawback keeps shows when another verified click in the set survives', asy
   assert.equal((await engine.clawbackClick(a.click_id, T0 + DAY, 'fraud')).length, 1);
   assert.equal((await entries(store)).filter(e => e.first.line === 'show' && e.state === 'held').length, 5);
 });
-test('clawbackBot claws every unvested line', async () => {
+test('clawbackAgent claws every unvested line', async () => {
   const { engine, store } = await setup(); const s = await issue(engine); await click(engine, s.results[0].harvest_token);
-  assert.equal((await engine.clawbackBot('0xbot', T0 + DAY, 'farm')).length, 6);
+  assert.equal((await engine.clawbackAgent('0xagent', T0 + DAY, 'farm')).length, 6);
   await assert.rejects(clawback(store, 'nope', T0, 'x'));
 });
-test('bot above network p95 set-click rate is held for review, not vested', async () => {
-  const { engine, store, cfg } = await setup({ botRateMinSets: 4, botRateMinBots: 5, maxPaidClicksPerUserPerDay: 1000, burstMaxClicks: 1000 });
-  // 6 normal bots: 4 sets each, 1 clicked (25%)
+test('agent above network p95 set-click rate is held for review, not vested', async () => {
+  const { engine, store, cfg } = await setup({ agentRateMinSets: 4, agentRateMinAgents: 5, maxPaidClicksPerUserPerDay: 1000, burstMaxClicks: 1000 });
+  // 6 normal agents: 4 sets each, 1 clicked (25%)
   for (let b = 0; b < 6; b++) for (let i = 0; i < 4; i++) {
-    const s = await issue(engine, { bot: `0xn${b}` }); if (i === 0) await click(engine, s.results[0].harvest_token);
+    const s = await issue(engine, { agent: `0xn${b}` }); if (i === 0) await click(engine, s.results[0].harvest_token);
   }
   // farmer: 4 sets, clicks every one
-  const sets = []; for (let i = 0; i < 4; i++) sets.push(await issue(engine, { bot: '0xfarm' }));
+  const sets = []; for (let i = 0; i < 4; i++) sets.push(await issue(engine, { agent: '0xfarm' }));
   for (const s of sets) await click(engine, s.results[0].harvest_token);
-  const st = await engine.botRateStatus('0xfarm', T0 + 60_000); assert.equal(st.above, true); assert.equal(st.cap, 0.25);
-  const farm = (await entries(store)).filter(e => e.first.bot_wallet === '0xfarm');
+  const st = await engine.agentRateStatus('0xfarm', T0 + 60_000); assert.equal(st.above, true); assert.equal(st.cap, 0.25);
+  const farm = (await entries(store)).filter(e => e.first.agent_wallet === '0xfarm');
   assert.ok(farm.some(e => e.state === 'review'));
   (await releaseDue(store, T0 + 30 * DAY));
   const review = farm.filter(e => e.state === 'review');
-  assert.ok((await entries(store)).filter(e => e.first.bot_wallet === '0xfarm' && e.state === 'review').length === review.length);
+  assert.ok((await entries(store)).filter(e => e.first.agent_wallet === '0xfarm' && e.state === 'review').length === review.length);
   await clearReview(store, review[0].entry_id, T0 + 30 * DAY, cfg);
   assert.equal((await releaseDue(store, T0 + 30 * DAY + cfg.holdbackMs)).length, 1);
 });
-test('fallback π_cap used when too few bots for a percentile', async () => {
-  const { engine } = await setup({ botRateMinSets: 2 });
-  for (let i = 0; i < 2; i++) { const s = await issue(engine, { bot: '0xsolo' }); await click(engine, s.results[0].harvest_token); }
-  const st = await engine.botRateStatus('0xsolo', T0 + 60_000); assert.equal(st.cap, 0.8); assert.equal(st.above, true);
+test('fallback π_cap used when too few agents for a percentile', async () => {
+  const { engine } = await setup({ agentRateMinSets: 2 });
+  for (let i = 0; i < 2; i++) { const s = await issue(engine, { agent: '0xsolo' }); await click(engine, s.results[0].harvest_token); }
+  const st = await engine.agentRateStatus('0xsolo', T0 + 60_000); assert.equal(st.cap, 0.8); assert.equal(st.above, true);
 });

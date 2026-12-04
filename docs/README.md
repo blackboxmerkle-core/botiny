@@ -21,7 +21,7 @@ These describe the original design and market research. They have not been rewri
 |---|---|
 | [original-design.md](original-design.md) | Original product design (10 October 2026) |
 | [original-research.md](original-research.md) | Research notes and sources |
-| [bot-service-crawler-design.md](bot-service-crawler-design.md) | Crawler design |
-| [crypto-bot-marketplaces.md](crypto-bot-marketplaces.md) | Landscape of crypto bot marketplaces |
+| [agent-service-crawler-design.md](agent-service-crawler-design.md) | Crawler design |
+| [crypto-agent-marketplaces.md](crypto-agent-marketplaces.md) | Landscape of crypto agent marketplaces |
 
 The root [README](../README.md) is the project front page, including current status, architecture, endpoint summary and open decisions.

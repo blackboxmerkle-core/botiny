@@ -37,7 +37,7 @@ export async function endUserKey({ ip, ua, acceptLanguage }, secret, now, cfg) {
   return sha256Hex(`${secret}|${saltPeriod(now, cfg)}|${truncateIp(ip)}|${ua ?? ''}|${acceptLanguage ?? ''}`);
 }
 
-/** Header-level classification. Returns {cls: 'preview'|'bot'|'candidate', reasons[]} */
+/** Header-level classification. Returns {cls: 'preview'|'automated'|'candidate', reasons[]} */
 export function classifyRequest(req, cfg) {
   const ua = req.ua ?? ''; const h = req.headers ?? {}; const reasons = [];
   if (req.method === 'HEAD') reasons.push('head');
@@ -54,6 +54,6 @@ export function classifyRequest(req, cfg) {
     if (!h['sec-fetch-mode'] && /Chrome\/|Firefox\/|Edg\//.test(ua)) reasons.push('missing_sec_fetch');
   }
   if (typeof req.cfBotScore === 'number' && req.cfBotScore < 30) reasons.push('cf_bot_score');
-  if (h['signature-agent']) reasons.push('signed_agent');   // Web Bot Auth: declared bot
-  return reasons.length ? { cls: 'bot', reasons } : { cls: 'candidate', reasons };
+  if (h['signature-agent']) reasons.push('signed_agent');   // Web Bot Auth: declared automated client
+  return reasons.length ? { cls: 'automated', reasons } : { cls: 'candidate', reasons };
 }

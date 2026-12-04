@@ -14,9 +14,9 @@ async function signedFetch(method, path, bodyText = "") {
   const signature = await account.signMessage({ message });              // EIP-191 personal_sign
   return fetch(BASE + path, {
     method, body: bodyText || undefined,
-    headers: { "content-type": "application/json", "x-bot-wallet": account.address, "x-bot-timestamp": ts, "x-bot-signature": signature },
+    headers: { "content-type": "application/json", "x-agent-wallet": account.address, "x-agent-timestamp": ts, "x-agent-signature": signature },
   });
 }
 
 // Earnings for the paying wallet (no body):
-console.log(await (await signedFetch("GET", "/v1/bots/me/earnings")).json());
+console.log(await (await signedFetch("GET", "/v1/agents/me/earnings")).json());

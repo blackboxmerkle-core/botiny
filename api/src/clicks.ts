@@ -8,7 +8,7 @@
 //
 // Settlement: escrow is returned per line item through balance_ledger 'incentive_escrow_reversal' rows
 // (escrow_ref = entry_id, UNIQUE -> idempotent) when the line can no longer be earned (unclaimed/expired)
-// or was clawed back. Vested lines stay with the bot. Settlement holds MARKET_LOCK (so market_seq stays a
+// or was clawed back. Vested lines stay with the agent. Settlement holds MARKET_LOCK (so market_seq stays a
 // stable replay boundary) and CLICK_LEDGER_LOCK (so a click accrual and a refund of the same line can't race).
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -88,7 +88,7 @@ export async function pgEngine(db: { query: PoolClient["query"] }, settings?: Se
     shortBase: (process.env.CLICK_SHORT_BASE ?? (process.env.PUBLIC_BASE_URL ? process.env.PUBLIC_BASE_URL.replace(/\/$/, "") + "/c" : "https://botiny.link")).replace(/\/$/, "") });
 }
 
-const CHANNELS = new Set(["chat", "web", "x", "onchain", "bot"]);
+const CHANNELS = new Set(["chat", "web", "x", "onchain", "agent"]);
 const balanceOf = async (c: PoolClient, p: string) => Number((await c.query("SELECT COALESCE(SUM(delta_atomic),0)::text b FROM balance_ledger WHERE advertiser_id=$1", [p])).rows[0].b);
 
 /**
@@ -98,17 +98,17 @@ const balanceOf = async (c: PoolClient, p: string) => Number((await c.query("SEL
  * are zeroed for this set instead of failing the request.
  */
 export async function issueClickLinks(client: PoolClient, a: {
-  request_id: string; bot_wallet: string | null; channel?: string | null; market_seq: number; settings: Settings;
+  request_id: string; agent_wallet: string | null; channel?: string | null; market_seq: number; settings: Settings;
   results: { rank: number; listing_id: string; address: string; score_ppm: number }[]; providers: string[];
   client_req?: { ip?: string; ua?: string; acceptLanguage?: string };
 }) {
   const none = { click_links: [] as any[], debited: [] as string[], config: null as any, kid: null as string | null, skipped: [] as string[] };
   if (!a.results.length) return none;
   const keys = await linkKeys();
-  // Bind tokens ONLY to the verified x402 payer (never to X-Bot-Id): payouts go to that wallet. A payer that is
+  // Bind tokens ONLY to the verified x402 payer (never to X-Agent-Id): payouts go to that wallet. A payer that is
   // not a wallet still gets tracked links (usage analytics), but nothing payable.
-  const payable = isWallet(a.bot_wallet);
-  const wallet = payable ? a.bot_wallet!.toLowerCase() : "unbound:" + String(a.bot_wallet ?? "anonymous").slice(0, 80);
+  const payable = isWallet(a.agent_wallet);
+  const wallet = payable ? a.agent_wallet!.toLowerCase() : "unbound:" + String(a.agent_wallet ?? "anonymous").slice(0, 80);
   const incentives = payable && !keys.tracking_only && incentivesEnabled();
   const channel = a.channel && CHANNELS.has(a.channel) ? a.channel : "chat";
   const engine = await pgEngine(client, a.settings);
@@ -176,12 +176,12 @@ export async function issueClickLinks(client: PoolClient, a: {
     if (iter === 7) { zero(new Set(ranked.map(r => r.cluster_id))); escrowed = new Map(); drawn = new Map(); }
   }
   // trackAll: EVERY ranked result gets its own link; rows outside the incentive set are zero-incentive tracking links.
-  const set = await engine.issueSet({ set_id: a.request_id, request_id: a.request_id, bot_wallet: wallet, channel, ranked, trackAll: true, incentives });
+  const set = await engine.issueSet({ set_id: a.request_id, request_id: a.request_id, agent_wallet: wallet, channel, ranked, trackAll: true, incentives });
   // the signed amounts must equal escrow + pool draws, per provider
   const signed = new Map<string, number>();
   for (const r of set.results) { const p = ranked.find(x => x.listing_id === r.listing_id)!.provider_id; const v = r.show_incentive_atomic + r.click_incentive_atomic; if (v) signed.set(p, (signed.get(p) ?? 0) + v); }
   for (const p of new Set([...signed.keys(), ...escrowed.keys(), ...drawn.keys()])) if ((signed.get(p) ?? 0) !== (escrowed.get(p) ?? 0) + (drawn.get(p) ?? 0)) throw new Error(`escrow mismatch for ${p}`);
-  if (a.client_req && payable) await engine.noteBotApiCall(wallet, a.client_req);
+  if (a.client_req && payable) await engine.noteAgentApiCall(wallet, a.client_req);
   const config = { fee_atomic: cfg.feeAtomic, line_item_cap_mult: cfg.lineItemCapMult, cluster_cap_mult: cfg.clusterCapMult, set_cap_mult: cfg.setCapMult,
     max_slots_per_cluster: cfg.maxSlotsPerCluster, min_relevance: cfg.minRelevance, min_distinct_clusters: cfg.minDistinctClusters, channel, skipped: [...skipped], budget_capped: [...budgetCapped],
     track_all: true, incentives, tracking_only_key: !!keys.tracking_only };
@@ -265,7 +265,7 @@ export async function settleIncentives(now = Date.now()) {
 export async function earnings(wallet: string) {
   const { balances } = await load("ledger.js");
   const e = await pgEngine(pool);
-  return { bot_wallet: wallet, ...(await balances(e.store, wallet)) };
+  return { agent_wallet: wallet, ...(await balances(e.store, wallet)) };
 }
 
 let timer: NodeJS.Timeout | null = null;

@@ -1,6 +1,6 @@
 # api/ — Botiny API, dashboard, portal, MCP
 
-TypeScript Express service for the Botiny testnet marketplace. Bots pay (x402 test USDC, or prepaid credits) for a ranked list of services. Every paid request is logged with its response hash and impressions in one Postgres transaction and can be replayed.
+TypeScript Express service for the Botiny testnet marketplace. Agents pay (x402 test USDC, or prepaid credits) for a ranked list of services. Every paid request is logged with its response hash and impressions in one Postgres transaction and can be replayed.
 
 The npm package name is `botiny-api`. Run all commands from this directory.
 
@@ -85,7 +85,7 @@ Advertiser auth is a Bearer API key (`adv_…`) or a SIWE session. Cookie-authen
 - Campaigns: `GET|POST /v1/advertisers/me/campaigns`, listing stats, incentive report (JSON or CSV), attestations
 - `DELETE /v1/advertisers/me/link` — unlink wallet from API key
 - SIWE: `GET /v1/auth/siwe/nonce`, `POST /v1/auth/siwe/verify`, session, logout
-- Suggestions, `GET /v1/bots/me`, per-bot stats and request logs (and CSV), ban appeals
+- Suggestions, `GET /v1/agents/me`, per-agent stats and request logs (and CSV), ban appeals
 - Click feed page: `GET /advertiser`
 
 `dry_run` on campaign launch charges only the incremental commitment and never returns a negative balance.
@@ -108,11 +108,11 @@ verify payment (or credit key) → `BEGIN REPEATABLE READ` → pin snapshot → 
 
 ## Dashboard
 
-`http://localhost:8402/dashboard/` — HTTP basic auth. Tabs include API usage (with prepaid credits, data-feed and click-analytics cards), Bots / Try a search, Financials, Transactions, Requests (detail + replay), Advertisers, Catalogue, Crawler, and Admin (settings, wallets, ToS, bans, incentives, suggestions, audit).
+`http://localhost:8402/dashboard/` — HTTP basic auth. Tabs include API usage (with prepaid credits, data-feed and click-analytics cards), Agents / Try a search, Financials, Transactions, Requests (detail + replay), Advertisers, Catalogue, Crawler, and Admin (settings, wallets, ToS, bans, incentives, suggestions, audit).
 
 JSON under `/dashboard/api/…`. The server never reads `PAYER_PRIVATE_KEY`. Financials treat credit top-ups and data-feed purchases as cash, not each credit-debited query.
 
-“Try a search” is signed off in production-like configs (it would spend from the payer key). Simulator bots: `npm run sim:start` / `sim:stop` (needs `PAYER_PRIVATE_KEY`, testnet-only, daily budget caps).
+“Try a search” is signed off in production-like configs (it would spend from the payer key). Simulator agents: `npm run sim:start` / `sim:stop` (needs `PAYER_PRIVATE_KEY`, testnet-only, daily budget caps).
 
 ## Schema
 

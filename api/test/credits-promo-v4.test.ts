@@ -1,5 +1,5 @@
 import { tosHashOf, DEFAULT_TOS } from "../src/tos";
-const TOSH = tosHashOf(DEFAULT_TOS.bot);
+const TOSH = tosHashOf(DEFAULT_TOS.agent);
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
@@ -120,8 +120,8 @@ test("credits: dashboard + financials show credits without double counting query
   const a = c.accounts.find((x: any) => x.wallet === W); assert.ok(a); assert.ok(a.credit_queries >= 4);
   assert.ok(c.recent.length >= 1);
   const f = await (await fetch(base + "/dashboard/api/financials", { headers: AUTH })).json();
-  assert.ok(!f.ledger.some((x: any) => x.type === "bot_query_payment" && x.mode === "credits"));
-  assert.ok(f.ledger.some((x: any) => x.type === "bot_credit_topup" && x.counterparty === W));
+  assert.ok(!f.ledger.some((x: any) => x.type === "agent_query_payment" && x.mode === "credits"));
+  assert.ok(f.ledger.some((x: any) => x.type === "agent_credit_topup" && x.counterparty === W));
 });
 
 // ---------------- (B) promo-v4 ----------------

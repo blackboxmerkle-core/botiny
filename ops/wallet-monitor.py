@@ -7,7 +7,7 @@ secret and never prints it. Intended to run every 15 minutes via cron.
 Wallets:
   relayer — ETH low below 0.002; empty at 0
   sim     — ETH low below 0.002, empty at 0;
-            official test USDC low below 2, empty below 1 (sim bots GLOBAL_STOP)
+            official test USDC low below 2, empty below 1 (sim agents GLOBAL_STOP)
 The box payer is not used by the server and is not monitored.
 
 Alerts fire on a state change (ok→low, low→empty, empty/low→recovered, etc.)
@@ -43,7 +43,7 @@ DEFAULT_WEBHOOK = "https://api2.cursor.sh/automations/webhook/7f417434-d534-5785
 CHAIN_ID = 84532
 ETH_LOW = Decimal("0.002")
 USDC_LOW = Decimal("2")
-USDC_EMPTY = Decimal("1")  # sim bots stop below 1 USDC
+USDC_EMPTY = Decimal("1")  # sim agents stop below 1 USDC
 REMIND_AFTER_SEC = 24 * 60 * 60
 SOURCE = "botiny-wallet-monitor"
 
@@ -60,7 +60,7 @@ WALLETS = (
         "address": "0xda973DA58088d7732584baE8241cd77C1Bb28b87",
         "watch_eth": True,
         "watch_usdc": True,
-        "threshold": "ETH low below 0.002, empty at 0; USDC low below 2, empty below 1 (bots stop)",
+        "threshold": "ETH low below 0.002, empty at 0; USDC low below 2, empty below 1 (agents stop)",
     },
 )
 

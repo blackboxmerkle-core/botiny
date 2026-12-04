@@ -1,6 +1,6 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { generateKeyPair, signToken, verifyToken, exportPublicJwk, importPublicJwk } from '../src/token.js';
-const F = { result_id: 's:1', set_id: 's', listing_id: 'L', cluster_id: 'C', bot_wallet: '0xb', dest_url: 'https://x.example/', show_atomic: 1, click_atomic: 2 };
+const F = { result_id: 's:1', set_id: 's', listing_id: 'L', cluster_id: 'C', agent_wallet: '0xb', dest_url: 'https://x.example/', show_atomic: 1, click_atomic: 2 };
 
 test('sign + verify roundtrip, payload bound, dest hashed', async () => {
   const kp = await generateKeyPair();

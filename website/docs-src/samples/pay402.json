@@ -8,7 +8,7 @@
       "network": "base-sepolia",
       "maxAmountRequired": "1000",
       "resource": "https://preview.botiny.blackboxmerkle.xyz/v1/recommend",
-      "description": "Ranked bot-service recommendations",
+      "description": "Ranked agent-service recommendations",
       "mimeType": "application/json",
       "payTo": "0x0e66433540a91D9683E939c8Ac17BC084571D050",
       "maxTimeoutSeconds": 120,
@@ -28,7 +28,7 @@
     }
   ],
   "tos": {
-    "kind": "bot",
+    "kind": "agent",
     "version": 1,
     "url": "https://preview.botiny.blackboxmerkle.xyz/v1/terms/1",
     "sha256": "0xf0dfcb242f3be7f661062f3041f7d62dd2f844dff6515c426e811ae7d08c6afb",

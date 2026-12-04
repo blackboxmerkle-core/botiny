@@ -82,7 +82,7 @@ export async function advertiserSummary(adv: string) {
   return { advertiser_id: adv,
     balance_atomic: n(tot.balance), topups_onchain_atomic: n(tot.topups_onchain), admin_credits_atomic: n(tot.admin_credits), spend_atomic: n(tot.spend),
     sponsored_impressions: tot.sponsored_impressions,
-    // deprecated (strings, kept for existing readers such as scripts/sim-bots.ts): use the *_atomic integers above
+    // deprecated (strings, kept for existing readers such as scripts/sim-agents.ts): use the *_atomic integers above
     balance: tot.balance, topups_onchain: tot.topups_onchain, admin_credits: tot.admin_credits, spend: tot.spend,
     listings, ledger: ledger.map((l: any) => ({ ...l, delta_atomic: Number(l.delta_atomic) })) };
 }

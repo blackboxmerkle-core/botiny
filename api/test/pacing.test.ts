@@ -1,5 +1,5 @@
 import { tosHashOf, DEFAULT_TOS } from "../src/tos";
-const TOSH = tosHashOf(DEFAULT_TOS.bot);
+const TOSH = tosHashOf(DEFAULT_TOS.agent);
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
@@ -13,7 +13,7 @@ import { EMBEDDING_MODEL } from "../src/embed";
 import { marketSeq } from "../src/market";
 import { settleIncentives } from "../src/clicks";
 import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
-const bot = privateKeyToAccount(generatePrivateKey());
+const agent = privateKeyToAccount(generatePrivateKey());
 const AUTH = { authorization: "Basic " + Buffer.from("admin:Test-Pass-0123456789").toString("base64") };
 const H = { "content-type": "application/json", ...AUTH };
 const ADV = "adv:pace", Q = "vector database MCP server for embeddings";
@@ -21,7 +21,7 @@ let base = "", server: any, key = "", LP = "", LX = "", n = 0;
 before(async () => { await resetTestDb(); server = createApp().listen(0); base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`; });
 after(async () => { server.close(); await pool.end(); });
 const admin = (p: string, body?: any) => fetch(base + "/dashboard/api/admin" + p, { method: body ? "POST" : "GET", headers: H, body: body ? JSON.stringify(body) : undefined }).then(async r => ({ status: r.status, ...(await r.json()) }));
-const rec = () => fetch(base + "/v1/recommend", { method: "POST", headers: { "content-type": "application/json", "X-TOS-ACCEPT": TOSH, "X-PAYMENT": `mock:p${Date.now()}${n++}:${bot.address}` },
+const rec = () => fetch(base + "/v1/recommend", { method: "POST", headers: { "content-type": "application/json", "X-TOS-ACCEPT": TOSH, "X-PAYMENT": `mock:p${Date.now()}${n++}:${agent.address}` },
   body: JSON.stringify({ query: Q, k: 5 }) }).then(async r => ({ status: r.status, ...(await r.json()) }));
 const offer = (l: string, b: any) => fetch(`${base}/v1/advertisers/me/listings/${l}/incentive`, { method: "PUT", headers: { "content-type": "application/json", authorization: "Bearer " + key }, body: JSON.stringify(b) });
 const listing = async (name: string, description: string) => (await (await fetch(base + "/v1/listings", { method: "POST", headers: H,

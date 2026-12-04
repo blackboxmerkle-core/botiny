@@ -31,7 +31,7 @@ test("402 lists one accept per gas-funded chain with ToS; paid call settles via 
   assert.equal(terms.status, 200); assert.match(await terms.text(), /DRAFT/); assert.equal(terms.headers.get("x-tos-sha256"), j.tos.sha256);
 
   const params = { query: "x402 facilitator settle", k: 2 };
-  const p = await paidFetch(base + "/v1/recommend", "/v1/recommend", params, JSON.stringify(params), { account: payer, networks: ["sepolia"], maxAmount: 10_000n, headers: { "X-Bot-Id": "t-bot" } });
+  const p = await paidFetch(base + "/v1/recommend", "/v1/recommend", params, JSON.stringify(params), { account: payer, networks: ["sepolia"], maxAmount: 10_000n, headers: { "X-Agent-Id": "t-agent" } });
   const body = await p.res.json();
   assert.equal(p.res.status, 200, JSON.stringify(body));
   assert.equal(body.payment.network, "sepolia"); assert.equal(body.payment.settle_via, "self");

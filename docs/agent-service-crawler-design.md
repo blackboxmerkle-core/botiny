@@ -1,6 +1,6 @@
 > **Note (23 November 2026).** Crawler design for **Botiny** ([github.com/blackboxmerkle-core/botiny](https://github.com/blackboxmerkle-core/botiny)). The live User-Agent is `BotinyCrawler/0.1 (+https://github.com/blackboxmerkle-core/botiny; …)`.
 >
-# Bot-service crawler: design
+# Agent-service crawler: design
 
 Code: [`crawler/`](../crawler). UI: the **Crawler** tab of the dashboard in `api/` (`/dashboard`, basic auth).
 The crawler shares the API's Postgres database. It writes only to its own `crawl_*` tables, plus append-only rows in `listings`.

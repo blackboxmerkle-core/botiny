@@ -10,7 +10,7 @@ import { createApp } from "../src/app";
 import { pool } from "../src/db";
 import { resetTestDb } from "../src/seed";
 import { acceptablePayTos, _resetWalletCache, validatePayTo } from "../src/wallets";
-const TOSH = tosHashOf(DEFAULT_TOS.bot);
+const TOSH = tosHashOf(DEFAULT_TOS.agent);
 const A = { authorization: "Basic " + Buffer.from("admin:Test-Pass-0123456789").toString("base64"), "content-type": "application/json" };
 const OLD = "0x0e66433540a91D9683E939c8Ac17BC084571D050", NEW = "0x7A21956f3bD1821229ba3EA40e82056f1CA16e24";
 let base = "", server: any, n = 0;
@@ -66,7 +66,7 @@ test("relayer rotation: requires ROTATE, stores key server-side only, returns ad
   assert.equal((await adm("/api/admin/relayer/rotate", { private_key: "nothex", confirm: "ROTATE" })).status, 400);
 });
 
-test("bans: 403 before any 402/payment (wallet, IP/CIDR, bot id), counts blocked attempts, expiry, unban", async () => {
+test("bans: 403 before any 402/payment (wallet, IP/CIDR, agent id), counts blocked attempts, expiry, unban", async () => {
   const PAYER = "0x00000000000000000000000000000000000000b4";
   const cnt = async () => Number((await pool.query("SELECT count(*) FROM requests")).rows[0].count);
   const w = await adm("/api/admin/bans", { kind: "wallet", value: PAYER, reason: "abuse test" });
@@ -76,9 +76,9 @@ test("bans: 403 before any 402/payment (wallet, IP/CIDR, bot id), counts blocked
   assert.equal(blocked.status, 403); assert.equal(blocked.ban.reason, "abuse test");
   assert.equal(await cnt(), c0, "no request logged / no payment taken");
   assert.equal((await rec()).status, 200, "other payers unaffected");
-  // unpaid call from banned bot id gets 403 (not 402)
-  const b = await adm("/api/admin/bans", { kind: "bot", value: "evil-bot", reason: "spam" });
-  const r402 = await fetch(base + "/v1/recommend", { method: "POST", headers: { "content-type": "application/json", "X-Bot-Id": "evil-bot" }, body: "{\"query\":\"x\"}" });
+  // unpaid call from banned agent id gets 403 (not 402)
+  const b = await adm("/api/admin/bans", { kind: "agent", value: "evil-agent", reason: "spam" });
+  const r402 = await fetch(base + "/v1/recommend", { method: "POST", headers: { "content-type": "application/json", "X-Agent-Id": "evil-agent" }, body: "{\"query\":\"x\"}" });
   assert.equal(r402.status, 403);
   // CIDR ban covering localhost
   const ip = await adm("/api/admin/bans", { kind: "ip", value: "127.0.0.0/8", reason: "cidr test" });
@@ -88,10 +88,10 @@ test("bans: 403 before any 402/payment (wallet, IP/CIDR, bot id), counts blocked
   assert.equal((await adm(`/api/admin/bans/${ip.ban_id}/revoke`, {})).status, 404);
   // expiry
   await pool.query("UPDATE bans SET expires_at = now() - interval '1 second' WHERE ban_id=$1", [b.ban_id]);
-  assert.equal((await rec({ "X-Bot-Id": "evil-bot" })).status, 200, "expired ban not enforced");
+  assert.equal((await rec({ "X-Agent-Id": "evil-agent" })).status, 200, "expired ban not enforced");
   assert.equal((await adm("/api/admin/bans", { kind: "ip", value: "300.1.1.1", reason: "bad" })).status, 400);
   assert.equal((await adm("/api/admin/bans", { kind: "wallet", value: PAYER, reason: "x" })).status, 400, "reason too short");
-  assert.equal((await adm("/api/admin/bans", { kind: "bot", value: "a", reason: "past", expires_at: "2001-01-01T00:00:00Z" })).status, 400);
+  assert.equal((await adm("/api/admin/bans", { kind: "agent", value: "a", reason: "past", expires_at: "2001-01-01T00:00:00Z" })).status, 400);
   const list = await adm("/api/admin/bans");
   const wb = list.bans.find((x: any) => x.ban_id === w.ban_id);
   assert.equal(wb.blocked_count, 1); assert.equal(wb.active, true);

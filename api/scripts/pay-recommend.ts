@@ -1,4 +1,4 @@
-// One paid POST /v1/recommend (testnet only) via our own x402 client, accepting the bot ToS (hash bound into the EIP-3009 nonce).
+// One paid POST /v1/recommend (testnet only) via our own x402 client, accepting the agent ToS (hash bound into the EIP-3009 nonce).
 // Key read from PAYER_PRIVATE_KEY; never printed. PAY_NETWORK selects the chain (default base-sepolia).
 import { privateKeyToAccount } from "viem/accounts";
 import { paidFetch } from "../src/payclient";

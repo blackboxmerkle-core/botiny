@@ -23,12 +23,12 @@ import { creditAccountByKey, creditBalance, creditTopup, debitForQuery, latestTo
 import { activeBans } from "./bans";
 import { issueClickLinks, pgEngine, scoreClick, settleIncentives, clawbackClick, clearReview, earnings, clickKeys } from "./clicks";
 
-export const botId = (req: express.Request) => { const b = req.get("X-Bot-Id"); return b && /^[A-Za-z0-9._:-]{1,64}$/.test(b) ? b : null; };
+export const agentId = (req: express.Request) => { const b = req.get("X-Agent-Id"); return b && /^[A-Za-z0-9._:-]{1,64}$/.test(b) ? b : null; };
 const publicBase = (req: express.Request) => process.env.PUBLIC_BASE_URL?.replace(/\/$/, "") ?? `${req.protocol}://${req.get("host")}`;
 const fail = (res: express.Response, e: any) => { res.locals.error = String(e?.message ?? e); res.status(e?.status ?? 500).json({ error: String(e?.message ?? e), ...(typeof e?.code === "string" ? { code: e.code } : {}), ...(e?.field ? { field: e.field } : {}) }); };   // 5xx text is replaced by errorShape
 /** Public redaction of a payer wallet: 0xabcd…1234 (non-wallet payers: first 6 chars + …). */
 export const redactPayer = (p: string | null) => !p ? null : /^0x[0-9a-fA-F]{40}$/.test(p) ? `${p.slice(0, 6)}…${p.slice(-4)}`.toLowerCase() : String(p).slice(0, 6) + "…";
-/** Per-IP / per-wallet fixed-window limits (in-process). Generous defaults so sim bots never hit them; env-tunable
+/** Per-IP / per-wallet fixed-window limits (in-process). Generous defaults so sim agents never hit them; env-tunable
  *  (RL_<NAME>_IP / RL_<NAME>_WALLET per minute). Direct loopback clients (local scripts, supervise health checks) are
  *  exempt unless RL_EXEMPT_LOOPBACK=0; ngrok traffic carries the real client IP (trust proxy = loopback). */
 const rlExempt = (req: express.Request) => { const peer = String(req.socket.remoteAddress ?? "").replace(/^::ffff:/, ""); return process.env.RL_EXEMPT_LOOPBACK !== "0" && /^(127\.|::1$)/.test(peer) && req.get("x-forwarded-for") == null; };
@@ -42,7 +42,7 @@ export function limit(name: string, perIpMin: number, perWalletMin?: number): ex
     const N = name.toUpperCase();
     try {
       rateLimit(`${name}:ip:${ip}`, Number(process.env[`RL_${N}_IP`] ?? perIpMin), 60_000);
-      const w = perWalletMin ? payerFromHeader(req.get("X-PAYMENT")) ?? (/^0x[0-9a-fA-F]{40}$/.test(req.get("X-Bot-Wallet") ?? "") ? req.get("X-Bot-Wallet")!.toLowerCase() : null) : null;
+      const w = perWalletMin ? payerFromHeader(req.get("X-PAYMENT")) ?? (/^0x[0-9a-fA-F]{40}$/.test(req.get("X-Agent-Wallet") ?? "") ? req.get("X-Agent-Wallet")!.toLowerCase() : null) : null;
       if (w) rateLimit(`${name}:wallet:${w}`, Number(process.env[`RL_${N}_WALLET`] ?? perWalletMin), 60_000);
     } catch (e: any) { if (e?.retryAfter) res.set("Retry-After", String(e.retryAfter)); return res.status(429).json({ error: "rate_limited", message: `too many ${name} requests; retry after ${e?.retryAfter ?? 60}s` }); }
     next();
@@ -51,7 +51,7 @@ export function limit(name: string, perIpMin: number, perWalletMin?: number): ex
 export const TOPUP_MIN = 1000, TOPUP_MAX = 100_000; // 0.001 .. 0.1 test USDC per top-up
 
 export interface SearchExec { request_id: string; inp: RecommendInput; settings_version: number; settings: any; pay: any; tos: any; credit: { wallet: string } | null; price: bigint;
-  bot_id: string | null; channel?: string; client_req: { ip: string; ua: string; acceptLanguage: string } }
+  agent_id: string | null; channel?: string; client_req: { ip: string; ua: string; acceptLanguage: string } }
 /** The single search transaction (serialized by MARKET_LOCK) shared by POST /v1/recommend and the MCP server: pin catalogue/market/
  *  settings, rank, log request + hash + impressions, debit credits (credit path) and advertisers, issue click links, assert no
  *  negative balance. Throws {insufficientCredit} if the credit balance raced below the price, pg 23505 on payment reuse. */
@@ -69,11 +69,11 @@ export async function executeSearch(o: SearchExec): Promise<{ out: any; click_li
     const out = await rank(client, { ...inp, catalogue_seq: seq, market_seq: mseq, settings_version, pacing_at_ms, embedding_model: EMBEDDING_MODEL, ranker_version: RANKER_VERSION });
     await client.query(
       `INSERT INTO requests(request_id,catalogue_seq,embedding_model,ranker_version,request_canonical,request_hash,
-       response_canonical,response_hash,payer,payment_mode,payment_network,payment_amount_atomic,payment_ref,bot_id,settings_version,market_seq,
+       response_canonical,response_hash,payer,payment_mode,payment_network,payment_amount_atomic,payment_ref,agent_id,settings_version,market_seq,
        payment_chain_id,settle_via,tos_version,tos_hash,tos_proof,pay_to,payment_valid_before,payment_status,payment_method)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`,
       [request_id, seq, EMBEDDING_MODEL, RANKER_VERSION, reqCanon, sha256(reqCanon), out.canonical, out.hash,
-       pay.payer, pay.mode, pay.network, pay.amount.toString(), pay.ref, o.bot_id, settings_version, mseq,
+       pay.payer, pay.mode, pay.network, pay.amount.toString(), pay.ref, o.agent_id, settings_version, mseq,
        pay.chainId, pay.settle_via, tos.tos_version, tos.tos_hash, tos.proof, pay.payTo,
        pay.mode === "x402" ? Number((pay as any).payload?.payload?.authorization?.validBefore ?? 0) || null : null,   // always stored (needed to ever compensate)
        credit ? "settled" : "verified", credit ? "credits" : "per_query"]);
@@ -95,7 +95,7 @@ export async function executeSearch(o: SearchExec): Promise<{ out: any; click_li
       }
     }
     // click-server: signed per-result links + incentive escrow, same transaction; kept out of response_hash
-    const cl = await issueClickLinks(client, { request_id, bot_wallet: pay.payer, channel: o.channel,
+    const cl = await issueClickLinks(client, { request_id, agent_wallet: pay.payer, channel: o.channel,
       client_req: o.client_req,
       market_seq: mseq, settings: out.settings ?? settings, results: out.body.results, providers: out.meta.map((m: any) => m.provider_id) });
     const click_links = cl.click_links;
@@ -132,15 +132,15 @@ export function createApp() {
       chains: act.map(a => ({ network: a.chain.key, caip2: a.chain.caip2, settle_via: a.settle_via })), pay_to: (await payToState()).pay_to, relayer: relayerAddress() });
   });
   app.get("/v1/chains", async (_q, r) => r.json({ chains: publicChains(), active: MODE === "mock" ? [] : (await activeChains()).map(a => ({ network: a.chain.key, settle_via: a.settle_via })) }));
-  // Versioned Terms of Service (DRAFT placeholder). /v1/terms/:version = bot ToS; /v1/terms/advertiser/:version
+  // Versioned Terms of Service (DRAFT placeholder). /v1/terms/:version = agent ToS; /v1/terms/advertiser/:version
   const sendTos = async (kind: TosKind, v: string, res: express.Response) => {
     const t = v === "current" ? await currentTos(kind) : await tosVersion(kind, Number(v));
     if (!t) return res.status(404).json({ error: "no such ToS version" });
     res.set("X-TOS-SHA256", t.sha256).set("X-TOS-VERSION", String(t.version)).type("text/plain; charset=utf-8").send(t.body);
   };
-  app.get("/v1/terms", async (req, res) => res.json({ bot: await tosInfo("bot", publicBase(req)), advertiser: await tosInfo("advertiser", publicBase(req)) }));
+  app.get("/v1/terms", async (req, res) => res.json({ agent: await tosInfo("agent", publicBase(req)), advertiser: await tosInfo("advertiser", publicBase(req)) }));
   app.get("/v1/terms/advertiser/:version", (req, res) => sendTos("advertiser", String(req.params.version), res));
-  app.get("/v1/terms/:version", (req, res) => sendTos("bot", String(req.params.version), res));
+  app.get("/v1/terms/:version", (req, res) => sendTos("agent", String(req.params.version), res));
 
   app.post("/v1/listings", basicAuth(), async (req, res) => {
     const err = validateListing(req.body); if (err) return res.status(400).json({ error: err });
@@ -172,7 +172,7 @@ export function createApp() {
     if (credit) {
       ({ pay, tos } = await creditPay(credit.wallet, price, request_id));
     } else {
-      const g = await paymentGate(req, res, "bot", "/v1/recommend", req.body, price, "Ranked agent-service recommendations", creditShort);
+      const g = await paymentGate(req, res, "agent", "/v1/recommend", req.body, price, "Ranked agent-service recommendations", creditShort);
       if (!g) return;
       ({ pay, tos } = g);
     }
@@ -181,12 +181,12 @@ export function createApp() {
     res.locals.request_id = request_id;
     let out: any, click_links: any[] = [];
     try {
-      ({ out, click_links, creditAfter } = await executeSearch({ request_id, inp, settings_version, settings, pay, tos, credit, price, bot_id: botId(req), channel: req.get("X-Bot-Channel"),
+      ({ out, click_links, creditAfter } = await executeSearch({ request_id, inp, settings_version, settings, pay, tos, credit, price, agent_id: agentId(req), channel: req.get("X-Agent-Channel"),
         client_req: { ip: clientIp(req), ua: req.get("user-agent") ?? "", acceptLanguage: req.get("accept-language") ?? "" } }));
     } catch (e: any) {
       res.locals.error = String(e?.message ?? e);
       if (e?.insufficientCredit)   // raced to zero: same 402 as an unpaid request
-        return void await paymentGate(req, res, "bot", "/v1/recommend", req.body, price, "Ranked agent-service recommendations", { credits: { balance_atomic: await creditBalance(pool, credit!.wallet), required_atomic: Number(price), topup: "/v1/credits/topup" } }, true);
+        return void await paymentGate(req, res, "agent", "/v1/recommend", req.body, price, "Ranked agent-service recommendations", { credits: { balance_atomic: await creditBalance(pool, credit!.wallet), required_atomic: Number(price), topup: "/v1/credits/topup" } }, true);
       if (e?.code === "23505") return res.status(409).json({ error: "payment already used" });
       console.error("recommend", request_id, e?.stack ?? e);
       return res.status(500).json({ error: "internal_error", message: "internal error", request_id });
@@ -249,10 +249,10 @@ export function createApp() {
   });
 
   app.get("/v1/requests/:id", limit("request", 600), async (req, res) => {
-    // PUBLIC (bots verify with it): payer is redacted to a short form + sha256 (match your own wallet), no settle_error, no db_txid.
+    // PUBLIC (agents verify with it): payer is redacted to a short form + sha256 (match your own wallet), no settle_error, no db_txid.
     // Unsettled requests expose only hashes/status unless the caller proves to be the payer (see fullView).
     const r = (await pool.query(`SELECT request_id,received_at,catalogue_seq,market_seq,settings_version,embedding_model,ranker_version,request_canonical,request_hash,
-      response_hash,payer,payment_mode,payment_network,payment_amount_atomic,payment_status,billing_status,settle_tx,bot_id,payment_chain_id,settle_via,tos_version,tos_hash,tos_proof,pay_to FROM requests WHERE request_id=$1`, [req.params.id])).rows[0];
+      response_hash,payer,payment_mode,payment_network,payment_amount_atomic,payment_status,billing_status,settle_tx,agent_id,payment_chain_id,settle_via,tos_version,tos_hash,tos_proof,pay_to FROM requests WHERE request_id=$1`, [req.params.id])).rows[0];
     if (!r) return res.status(404).json({ error: "not found" });
     const { payer, ...pub } = r;
     const id = { payer: redactPayer(payer), payer_sha256: payer ? sha256(String(payer).toLowerCase()) : null };
@@ -331,7 +331,7 @@ export function createApp() {
     const jwk = await crypto.subtle.exportKey("jwk", k.publicKey); res.json({ keys: [{ kty: jwk.kty, crv: jwk.crv, x: jwk.x, kid: k.kid, use: "sig", alg: "EdDSA" }] });
   };
   app.get("/.well-known/botiny-keys", wellKnownKeys);
-  // Bot proof claim. Bound to the paying wallet via an EIP-191 signed request (X-Bot-Wallet/-Signature/-Timestamp).
+  // Agent proof claim. Bound to the paying wallet via an EIP-191 signed request (X-Agent-Wallet/-Signature/-Timestamp).
   app.post("/v1/proofs", limit("proof", 120, 60), async (req: any, res) => {
     try {
       const engine = await pgEngine(pool);
@@ -340,17 +340,17 @@ export function createApp() {
     } catch (e) { fail(res, e); }
   });
   // Earnings: signature REQUIRED (new endpoint, no legacy header mode).
-  app.get("/v1/bots/me/earnings", async (req: any, res) => {
+  app.get("/v1/agents/me/earnings", async (req: any, res) => {
     try {
-      if (!req.get("X-Bot-Signature")) {   // portal: SIWE session => earnings for the signed-in wallet + linked wallets
+      if (!req.get("X-Agent-Signature")) {   // portal: SIWE session => earnings for the signed-in wallet + linked wallets
         const s = await sessionOf(req);
-        if (s) { const ws = [s.address, ...(await pool.query("SELECT wallet FROM bot_owner_wallets WHERE owner_address=$1", [s.address])).rows.map((r: any) => r.wallet)];
+        if (s) { const ws = [s.address, ...(await pool.query("SELECT wallet FROM agent_owner_wallets WHERE owner_address=$1", [s.address])).rows.map((r: any) => r.wallet)];
           return res.json({ address: s.address, wallets: await Promise.all(ws.map(w => earnings(w))) }); }
       }
       const engine = await pgEngine(pool);
       const { verifySignedRequest } = await import(require("node:url").pathToFileURL(require("node:path").join(__dirname, "..", "..", "click-server", "src", "binding.js")).href);
-      const a = await verifySignedRequest({ method: "GET", path: "/v1/bots/me/earnings", headers: req.headers, body: "", cfg: { ...engine.cfg, allowUnsignedBotRequests: false }, verifyMessage: engine.verifyMessage, store: engine.store });
-      if (!a.ok) return res.status(401).json({ error: "wallet_required", message: `Agent wallet required: sign the request (X-Bot-Wallet / X-Bot-Signature / X-Bot-Timestamp) or use a SIWE portal session (${a.error})` });
+      const a = await verifySignedRequest({ method: "GET", path: "/v1/agents/me/earnings", headers: req.headers, body: "", cfg: { ...engine.cfg, allowUnsignedAgentRequests: false }, verifyMessage: engine.verifyMessage, store: engine.store });
+      if (!a.ok) return res.status(401).json({ error: "wallet_required", message: `Agent wallet required: sign the request (X-Agent-Wallet / X-Agent-Signature / X-Agent-Timestamp) or use a SIWE portal session (${a.error})` });
       res.json(await earnings(a.wallet));
     } catch (e) { fail(res, e); }
   });
@@ -392,7 +392,7 @@ export function createApp() {
   app.post("/mcp", banGuard(), limit("mcp", 600), async (req, res, next) => { try { (await import("./mcp")).mcpHandler(publicBase)(req, res, next); } catch (e) { next(e); } });
   app.get("/mcp", (_req, res) => { res.set("Allow", "POST").status(405).json({ error: "method_not_allowed", message: "this MCP endpoint is stateless: POST JSON-RPC messages (no SSE stream)" }); });
   app.delete("/mcp", (_req, res) => { res.set("Allow", "POST").status(405).json({ error: "method_not_allowed", message: "no sessions to terminate" }); });
-  // ---------- Prepaid search credits (searcher bots) ----------
+  // ---------- Prepaid search credits (searcher agents) ----------
   // Top-up: one x402 payment of settings.credit_pack_price_atomic (ToS bound into the nonce, bans apply). Credited only after
   // settlement. First top-up (or ?rotate_key=1) returns an API key bound to the payer wallet, shown once. No refunds.
   app.get("/v1/credits/pricing", async (_req, res) => { const { settings: S } = await currentSettings();
@@ -402,7 +402,7 @@ export function createApp() {
     const { settings: S } = await currentSettings();
     const amt = S.credit_pack_price_atomic, grant = S.credit_pack_credit_atomic;
     const rotate = req.query.rotate_key === "1" || req.body?.rotate_key === true;
-    const g = await paymentGate(req, res, "bot", "/v1/credits/topup", { pack_price_atomic: amt }, BigInt(amt), `Prepaid search credits: ${Math.floor(grant / S.query_price_atomic)} queries`);
+    const g = await paymentGate(req, res, "agent", "/v1/credits/topup", { pack_price_atomic: amt }, BigInt(amt), `Prepaid search credits: ${Math.floor(grant / S.query_price_atomic)} queries`);
     if (!g) return;
     const { pay, tos } = g;
     if (!/^0x[0-9a-fA-F]{40}$/.test(pay.payer) && pay.payer !== "0xmock") return res.status(400).json({ error: "payer wallet required" });
@@ -442,7 +442,7 @@ export function createApp() {
     if (!F.TIERS.includes(tier)) return res.status(400).json({ error: "validation", message: `tier must be one of ${F.TIERS.join(", ")}` });
     const { version, settings: S } = await currentSettings();
     const T = F.tierOf(S, tier), rotate = req.query.rotate_key === "1" || req.body?.rotate_key === true;
-    const g = await paymentGate(req, res, "bot", "/v1/feed/subscribe", { tier, price_atomic: T.price_atomic }, BigInt(T.price_atomic), `Botiny data feed: ${tier} tier, ${T.monthly_quota} requests / ${T.period_days} days`);
+    const g = await paymentGate(req, res, "agent", "/v1/feed/subscribe", { tier, price_atomic: T.price_atomic }, BigInt(T.price_atomic), `Botiny data feed: ${tier} tier, ${T.monthly_quota} requests / ${T.period_days} days`);
     if (!g) return;
     const { pay, tos } = g;
     if (!/^0x[0-9a-fA-F]{40}$/.test(pay.payer) && pay.payer !== "0xmock") return res.status(400).json({ error: "payer wallet required" });

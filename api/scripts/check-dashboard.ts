@@ -13,7 +13,7 @@ import { chromium } from "playwright-core";
   console.log("oldest:", (await p.textContent("#detail"))!.slice(0, 120).replace(/\s+/g, " "), "|", await p.textContent("#rp"));
   await p.fill("#reqs-q", "f7ba4ccc"); await p.click("#reqs-go"); await p.waitForTimeout(1000); await p.click("#reqs tr.click"); await p.waitForTimeout(1000);
   console.log("settle_failed:", (await p.textContent("#detail"))!.match(/settle error[^R]*/)?.[0]);
-  for (const t of ["tx", "fin", "bots", "admin", "adv", "cat"]) { await p.click(`nav button[data-t=${t}]`); await p.waitForTimeout(3000); }
+  for (const t of ["tx", "fin", "agents", "admin", "adv", "cat"]) { await p.click(`nav button[data-t=${t}]`); await p.waitForTimeout(3000); }
   console.log("errors:", JSON.stringify(errs));
   await b.close();
 })();

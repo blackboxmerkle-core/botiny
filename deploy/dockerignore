@@ -1,0 +1,11 @@
+**/.git
+**/.env
+**/.env.*
+**/node_modules
+**/logs
+**/*.log
+**/dist
+**/.DS_Store
+api/logs
+crawler/logs
+backups

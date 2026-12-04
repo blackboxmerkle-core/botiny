@@ -17,8 +17,8 @@ test('preview fetchers, HEAD, range, crawlers, headless, datacentre, missing hea
   assert.equal((await click(engine, t, { method: 'HEAD' })).class, 'preview');
   assert.equal((await click(engine, t, { headers: { ...BROWSER.headers, range: 'bytes=0-1' } })).class, 'preview');
   for (const ua of ['Mozilla/5.0 (compatible; Googlebot/2.1)', 'Mozilla/5.0 ChatGPT-User/1.0', 'PerplexityBot', 'ClaudeBot/1.0', 'curl/8.0'])
-    assert.equal((await click(engine, t, { ua })).class, 'bot', ua);
-  assert.deepEqual((await click(engine, t, { ua: 'Mozilla/5.0 HeadlessChrome/120' })).class, 'bot');
+    assert.equal((await click(engine, t, { ua })).class, 'automated', ua);
+  assert.deepEqual((await click(engine, t, { ua: 'Mozilla/5.0 HeadlessChrome/120' })).class, 'automated');
   assert.ok((await click(engine, t, { ip: '34.1.2.3' })).reasons.includes('datacenter_ip'));
   assert.ok((await click(engine, t, { headers: { accept: '*/*' } })).reasons.includes('odd_accept'));
   assert.ok((await click(engine, t, { headers: { accept: 'text/html' } })).reasons.includes('missing_sec_fetch'));
@@ -29,12 +29,12 @@ test('timing: <2s after issue and after expiry are unpaid', async () => {
   assert.deepEqual((await click(engine, s.results[0].harvest_token, { ts: T0 + 1000 })).reasons, ['too_fast_after_issue']);
   assert.equal((await click(engine, s.results[1].harvest_token, { ts: T0 + 8 * 86_400_000 })).class, 'unpaid_expired');
 });
-test('self-click: key seen on bot API calls or provider cluster', async () => {
+test('self-click: key seen on agent API calls or provider cluster', async () => {
   const { engine, store } = await setup(); const s = await issue(engine);
-  await engine.noteBotApiCall('0xbot', { ip: '90.1.1.1', ua: BROWSER.ua, acceptLanguage: 'en-GB' }, T0);
+  await engine.noteAgentApiCall('0xagent', { ip: '90.1.1.1', ua: BROWSER.ua, acceptLanguage: 'en-GB' }, T0);
   const c = await click(engine, s.results[0].harvest_token, { ip: '90.1.1.200' });  // same /24
   assert.equal(c.class, 'self'); assert.equal(store.strikes.length, 1);
-  await store.linkClusterWallet('C1', '0xprov'); await engine.noteBotApiCall('0xprov', { ip: '91.1.1.1', ua: BROWSER.ua, acceptLanguage: 'en-GB' }, T0);
+  await store.linkClusterWallet('C1', '0xprov'); await engine.noteAgentApiCall('0xprov', { ip: '91.1.1.1', ua: BROWSER.ua, acceptLanguage: 'en-GB' }, T0);
   assert.equal((await click(engine, s.results[1].harvest_token, { ip: '91.1.1.9' })).class, 'self');
 });
 test('dedupe: 1 per (user, listing) per 24h across tokens', async () => {
@@ -52,7 +52,7 @@ test('dedupe: max 5 paid per user per day network-wide', async () => {
 test('burst from one key is discarded', async () => {
   const { engine } = await setup({ maxPaidClicksPerUserPerDay: 100 }); const ip = freshIp(); const out = [];
   for (let i = 0; i < 5; i++) { const s = await issue(engine); out.push(await click(engine, s.results[i].harvest_token, { ip, ts: T0 + 60_000 + i * 500 })); }
-  assert.deepEqual(out.map(c => c.class), ['paid_candidate', 'paid_candidate', 'paid_candidate', 'bot', 'bot']);
+  assert.deepEqual(out.map(c => c.class), ['paid_candidate', 'paid_candidate', 'paid_candidate', 'automated', 'automated']);
 });
 test('max 2 paid clicks per set', async () => {
   const { engine } = await setup(); const s = await issue(engine);

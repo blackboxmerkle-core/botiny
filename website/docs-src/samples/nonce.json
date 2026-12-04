@@ -7,7 +7,7 @@
   "version": "1",
   "statement": "Sign in to Botiny (testnet). This request will not trigger a blockchain transaction or cost any gas.",
   "resources": [
-    "botiny:role:bot_owner",
+    "botiny:role:agent_owner",
     "botiny:role:advertiser"
   ],
   "allowed_chain_ids": [

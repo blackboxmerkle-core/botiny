@@ -1,7 +1,7 @@
 // Every /v1/recommend result gets its own tracked link (short_url + track_url), with or without an incentive.
 process.env.CS_CFG_minClickDelayMs = "0";
 import { tosHashOf, DEFAULT_TOS } from "../src/tos";
-const TOSH = tosHashOf(DEFAULT_TOS.bot);
+const TOSH = tosHashOf(DEFAULT_TOS.agent);
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";

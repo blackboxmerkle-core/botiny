@@ -1,0 +1,35 @@
+# preview.botiny.blackboxmerkle.xyz: automatic Let's Encrypt HTTPS.
+# Bare IP stays available on HTTP for smoke tests until you drop that site block.
+# The marketing page lives at https://botiny.blackboxmerkle.xyz — preview / is the portal.
+# To add another domain later, copy the named-site block and update
+# PUBLIC_BASE_URL / SIWE_DOMAIN / CLICK_SHORT_BASE in /home/botiny/botiny/.env.
+
+(botiny_site) {
+	encode gzip
+	header -Server
+
+	@api path /v1/* /api/* /dashboard /dashboard/* /portal /portal/* /mcp /c/* /r/* /advertiser /.well-known/*
+	handle @api {
+		reverse_proxy api:8402
+	}
+
+	# Portal sign-in is the public entry. 302 (not a rewrite) so relative
+	# assets and the post-login link to overview.html resolve under /portal/.
+	@root path / /index.html
+	handle @root {
+		redir * /portal/signin.html 302
+	}
+
+	handle {
+		root * /usr/share/caddy/website
+		file_server
+	}
+}
+
+preview.botiny.blackboxmerkle.xyz {
+	import botiny_site
+}
+
+http://77.216.191.89 {
+	import botiny_site
+}

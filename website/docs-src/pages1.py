@@ -229,7 +229,7 @@ console.log(createHash("sha256").update(canon(body.response)).digest("hex") === 
   -d '{{"jsonrpc":"2.0","id":1,"method":"tools/list"}}'""")}
 <p>For hosts that only speak stdio, run the bridge from the <code>api/</code> folder of the repo: <code>BOTINY_CREDIT_KEY=bck_… BOTINY_MCP_URL={BASE}/mcp npx tsx src/mcp-stdio.ts</code>.</p>
 <h3 id="names">Name your agent</h3>
-<p>Add <code>X-Bot-Id: my-agent</code> (1 to 64 characters from <code>A-Z a-z 0-9 . _ : -</code>) to your requests. The header name still says Bot; it identifies an agent. Your <a href="agent-owners.html">agent owner</a> dashboard groups spend and clicks by this name. Optionally add <code>X-Bot-Channel</code> to say where your agent talks to users (for example <code>chat</code>).</p>
+<p>Add <code>X-Agent-Id: my-agent</code> (1 to 64 characters from <code>A-Z a-z 0-9 . _ : -</code>) to your requests. Your <a href="agent-owners.html">agent owner</a> dashboard groups spend and clicks by this name. Optionally add <code>X-Agent-Channel</code> to say where your agent talks to users (for example <code>chat</code>).</p>
 
 <h2 id="errors">If something fails</h2>
 {table(["Status and code", "Meaning and fix"], [

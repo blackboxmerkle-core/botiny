@@ -4,6 +4,6 @@
 ALTER TABLE harvest_tokens ADD COLUMN IF NOT EXISTS tracked_only BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE clicks DROP CONSTRAINT IF EXISTS clicks_class_check;
 ALTER TABLE clicks ADD CONSTRAINT clicks_class_check
-  CHECK (class IN ('paid_candidate','unpaid_duplicate','unpaid_expired','bot','preview','self','tracked'));
+  CHECK (class IN ('paid_candidate','unpaid_duplicate','unpaid_expired','automated','preview','self','tracked'));
 CREATE INDEX IF NOT EXISTS clicks_token_at ON clicks(token, at);
 CREATE INDEX IF NOT EXISTS harvest_tokens_request ON harvest_tokens(request_id);

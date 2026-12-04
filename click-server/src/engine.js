@@ -16,7 +16,7 @@ export class ClickEngine {
   /** Called by the API after ranking (POST /v1/recommend). ranked items may carry response_rank. */
   /** trackAll: also issue zero-incentive, tracking-only links for ranked rows curation dropped (every result gets a link).
    *  incentives=false: all amounts 0 (incentives disabled / no stable signing key / payer not a wallet). */
-  async issueSet({ set_id, request_id, bot_wallet, channel = 'chat', ranked, now = Date.now(), trackAll = false, incentives = true }) {
+  async issueSet({ set_id, request_id, agent_wallet, channel = 'chat', ranked, now = Date.now(), trackAll = false, incentives = true }) {
     const { cfg, store } = this;
     const built = buildResultSet(ranked, cfg);
     const incentivised = incentives && built.incentivised;
@@ -33,7 +33,7 @@ export class ClickEngine {
       const result_id = `${set_id}:${rank}`;
       const { token, payload } = await signToken(this.signingKey, this.kid, {
         result_id, set_id, request_id, rank, listing_id: it.listing_id, provider_id: it.provider_id ?? it.cluster_id,
-        cluster_id: it.cluster_id, bot_wallet, dest_url: it.dest_url, show_atomic: it.show_atomic, click_atomic: it.click_atomic, channel,
+        cluster_id: it.cluster_id, agent_wallet, dest_url: it.dest_url, show_atomic: it.show_atomic, click_atomic: it.click_atomic, channel,
         ...(it.tracked_only ? { tracked_only: true } : {}),
       }, { now, validityMs: cfg.tokenPayValidityMs });
       await store.putToken({ token, ...payload, tracked_only: !!it.tracked_only, dest_url: it.dest_url, issued_at: now, expires_at: payload.exp });
@@ -46,9 +46,9 @@ export class ClickEngine {
     return { set_id, incentivised, escrow_atomic: escrow, results };
   }
 
-  /** Record that a bot's API call came from this client (for self-click detection). */
-  async noteBotApiCall(bot_wallet, req, now = Date.now()) {
-    await this.store.noteBotApiKey(bot_wallet, await endUserKey(req, this.keySecret, now, this.cfg), now);
+  /** Record that an agent's API call came from this client (for self-click detection). */
+  async noteAgentApiCall(agent_wallet, req, now = Date.now()) {
+    await this.store.noteAgentApiKey(agent_wallet, await endUserKey(req, this.keySecret, now, this.cfg), now);
   }
 
   async resolve(codeOrToken) {
@@ -68,18 +68,18 @@ export class ClickEngine {
     return { token, row, payload: v.payload };
   }
 
-  /** Bot set-click rate vs the p95 of the REST of the network over the window. */
-  async botRateStatus(bot_wallet, now) {
+  /** Agent set-click rate vs the p95 of the REST of the network over the window. */
+  async agentRateStatus(agent_wallet, now) {
     const { cfg } = this;
-    const rows = (await this.store.botRateRows(now - cfg.botRateWindowMs)).filter(r => r.sets >= cfg.botRateMinSets);
+    const rows = (await this.store.agentRateRows(now - cfg.agentRateWindowMs)).filter(r => r.sets >= cfg.agentRateMinSets);
     const rate = r => r.clicked / r.sets;
-    const others = rows.filter(r => r.bot_wallet !== bot_wallet);
-    let cap = cfg.botRateFallbackCap;
-    if (others.length >= cfg.botRateMinBots) {
+    const others = rows.filter(r => r.agent_wallet !== agent_wallet);
+    let cap = cfg.agentRateFallbackCap;
+    if (others.length >= cfg.agentRateMinAgents) {
       const sorted = others.map(rate).sort((a, b) => a - b);
-      cap = sorted[Math.min(sorted.length - 1, Math.ceil(cfg.botRatePercentile * sorted.length) - 1)];
+      cap = sorted[Math.min(sorted.length - 1, Math.ceil(cfg.agentRatePercentile * sorted.length) - 1)];
     }
-    const mine = rows.find(r => r.bot_wallet === bot_wallet);
+    const mine = rows.find(r => r.agent_wallet === agent_wallet);
     return { cap, rate: mine ? rate(mine) : null, above: mine ? rate(mine) > cap : false };
   }
 
@@ -89,29 +89,29 @@ export class ClickEngine {
     const tok = await store.getToken(ev.token);
     if (!tok) throw new Error('unknown token');
     const key = await endUserKey({ ip: ev.ip, ua: ev.ua, acceptLanguage: ev.headers?.['accept-language'] }, this.keySecret, now, cfg);
-    const base = { click_id: ev.click_id, token: ev.token, set_id: tok.set_id, listing_id: tok.listing_id, bot_wallet: tok.bot_wallet,
+    const base = { click_id: ev.click_id, token: ev.token, set_id: tok.set_id, listing_id: tok.listing_id, agent_wallet: tok.agent_wallet,
       ts: now, end_user_key: key, ip_trunc: truncateIp(ev.ip), ua: ev.ua ?? '', raw_ip: ev.ip ?? null, paid: false, clawed_back: false };
     const done = (cls, reasons) => store.insertClick({ ...base, class: cls, reasons });
 
     const c = classifyRequest({ method: ev.method, ip: ev.ip, ua: ev.ua, headers: ev.headers ?? {}, cfBotScore: ev.cfBotScore }, cfg);
     if (c.cls === 'preview') return done('preview', c.reasons);
-    if (c.cls === 'bot') return done('bot', c.reasons);
+    if (c.cls === 'automated') return done('automated', c.reasons);
     if (now > tok.expires_at) return done('unpaid_expired', ['expired']);
-    if (now - tok.issued_at < cfg.minClickDelayMs) return done('bot', ['too_fast_after_issue']);
+    if (now - tok.issued_at < cfg.minClickDelayMs) return done('automated', ['too_fast_after_issue']);
     // Tracking-only link (no offer, outside the incentive set): usage analytics only. Never paid, never unlocks shows,
-    // no fraud strikes (nothing to gain), but still classified so analytics can exclude bots / self / bursts.
+    // no fraud strikes (nothing to gain), but still classified so analytics can exclude automated / self / bursts.
     // A zero-amount link inside the set is treated the same unless it can gate chat show incentives of its set.
     const gatesShows = tok.channel === 'chat' && (await store.tokensForSet(tok.set_id)).some(t => t.show_atomic > 0);
     if (tok.tracked_only || (tok.show_atomic + tok.click_atomic === 0 && !gatesShows)) {
-      if (await store.isSelf(tok.bot_wallet, tok.cluster_id, key)) return done('self', ['self_click', 'no_incentive']);
-      if ((await store.countClicksByKeySince(key, now - cfg.burstWindowMs)) >= cfg.burstMaxClicks) return done('bot', ['burst']);
+      if (await store.isSelf(tok.agent_wallet, tok.cluster_id, key)) return done('self', ['self_click', 'no_incentive']);
+      if ((await store.countClicksByKeySince(key, now - cfg.burstWindowMs)) >= cfg.burstMaxClicks) return done('automated', ['burst']);
       return done('tracked', []);
     }
-    if (await store.isSelf(tok.bot_wallet, tok.cluster_id, key)) {
-      await store.addStrike({ bot_wallet: tok.bot_wallet, reason: 'self_click', ts: now, click_id: ev.click_id });
+    if (await store.isSelf(tok.agent_wallet, tok.cluster_id, key)) {
+      await store.addStrike({ agent_wallet: tok.agent_wallet, reason: 'self_click', ts: now, click_id: ev.click_id });
       return done('self', ['self_click']);
     }
-    if ((await store.countClicksByKeySince(key, now - cfg.burstWindowMs)) >= cfg.burstMaxClicks) return done('bot', ['burst']);
+    if ((await store.countClicksByKeySince(key, now - cfg.burstWindowMs)) >= cfg.burstMaxClicks) return done('automated', ['burst']);
 
     const dayStart = saltPeriod(now, cfg) * cfg.saltRotationMs;
     if ((await store.countPaidToken(ev.token)) >= cfg.maxPaidClicksPerToken) return done('unpaid_duplicate', ['token_already_paid']);
@@ -121,8 +121,8 @@ export class ClickEngine {
     if ((await store.countPaidSet(tok.set_id)) >= cfg.maxPaidClicksPerSet) return done('unpaid_duplicate', ['set_click_cap']);
 
     const row = await store.insertClick({ ...base, class: 'paid_candidate', reasons: [], paid: true });
-    const rs = await this.botRateStatus(tok.bot_wallet, now);
-    const review = rs.above; const reason = review ? `bot_rate ${rs.rate.toFixed(3)} > p${cfg.botRatePercentile * 100} ${rs.cap.toFixed(3)}` : null;
+    const rs = await this.agentRateStatus(tok.agent_wallet, now);
+    const review = rs.above; const reason = review ? `agent_rate ${rs.rate.toFixed(3)} > p${cfg.agentRatePercentile * 100} ${rs.cap.toFixed(3)}` : null;
     if (tok.click_atomic > 0) await accrue(store, { line: 'click', tok, click_id: ev.click_id, amount: tok.click_atomic, now, review, cfg, reason });
     // Chat: show incentives of the whole set unlock on the first verified click within the window.
     if (tok.channel === 'chat') {
@@ -152,10 +152,10 @@ export class ClickEngine {
     return out;
   }
 
-  /** Clawback every unvested line of a bot (e.g. click-farm finding). */
-  async clawbackBot(bot_wallet, now, reason) {
+  /** Clawback every unvested line of an agent (e.g. click-farm finding). */
+  async clawbackAgent(agent_wallet, now, reason) {
     const out = [];
-    for (const s of await entries(store_(this), { bot_wallet })) if (s.state === 'held' || s.state === 'review') out.push(await clawback(this.store, s.entry_id, now, reason));
+    for (const s of await entries(store_(this), { agent_wallet })) if (s.state === 'held' || s.state === 'review') out.push(await clawback(this.store, s.entry_id, now, reason));
     return out;
   }
 
@@ -163,22 +163,26 @@ export class ClickEngine {
   async purgeRawIps(now) { await this.store.purgeRawIps(now - this.cfg.rawIpRetentionMs); }
 
   /**
-   * POST /v1/proofs. Binding: the request must come from token.bot_wallet (the x402 payer). With a valid
+   * POST /v1/proofs. Binding: the request must come from token.agent_wallet (the x402 payer). With a valid
    * EIP-191 signed request it is bound 'signature'; legacy header-only requests are bound 'header'
-   * (only if cfg.allowUnsignedBotRequests) and are never sufficient for payout.
+   * (only if cfg.allowUnsignedAgentRequests) and are never sufficient for payout.
    */
   async submitProof({ body, rawBody, headers = {}, method = 'POST', path = '/v1/proofs', now = Date.now() }) {
     const auth = await verifySignedRequest({ method, path, headers, body: rawBody ?? JSON.stringify(body ?? {}), now, cfg: this.cfg, verifyMessage: this.verifyMessage, store: this.store });
     if (!auth.ok) return { status: 401, error: auth.error };
     const { token, channel, artefact, publisher_id = null } = body ?? {};
-    const allowed = ['web', 'x', 'onchain', 'bot', 'chat'];
+    const allowed = ['web', 'x', 'onchain', 'agent', 'chat'];
     if (!allowed.includes(channel)) return { status: 400, error: 'unsupported_channel' };
     if (typeof artefact !== 'string' || !artefact || artefact.length > 2048) return { status: 400, error: 'bad_artefact' };
     const v = await verifyToken(this.verifyKeys, token, { now });
     if (!v.ok) return { status: 400, error: `token_${v.reason}` };
     if (v.expired) return { status: 410, error: 'token_expired' };
-    if (auth.wallet !== String(v.payload.bot_wallet).toLowerCase()) return { status: 403, error: 'wallet_mismatch' };
-    const proof = { proof_id: `pf_${base62Code(16)}`, token, channel, artefact, publisher_id, binding: auth.binding, bot_wallet: auth.wallet,
+    // The stored token row is the authority for the bound wallet (its column was migrated; the signed payload of a
+    // token issued before the agent rename names the field differently and is left untouched).
+    const row = await this.store.getToken(token);
+    if (!row) return { status: 400, error: 'token_unknown' };
+    if (auth.wallet !== String(row.agent_wallet).toLowerCase()) return { status: 403, error: 'wallet_mismatch' };
+    const proof = { proof_id: `pf_${base62Code(16)}`, token, channel, artefact, publisher_id, binding: auth.binding, agent_wallet: auth.wallet,
       tier: channel === 'chat' ? 2 : 1, status: 'pending', checks: [], created_at: now };
     if (!(await this.store.insertProof(proof))) return { status: 409, error: 'duplicate_proof' };
     return { status: 201, body: { proof_id: proof.proof_id, status: 'pending', binding: auth.binding } };

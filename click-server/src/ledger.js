@@ -1,9 +1,9 @@
 // incentive_ledger: SEPARATE from the API's balance_ledger (which debits providers per impression).
 // Append-only. Each line item (token × show|click) is one "entry"; its state is its latest event.
 //   accrue_held    -> held until release_after (holdback)
-//   review_hold    -> held with no release date (bot above network p95 / CTR anomaly)
+//   review_hold    -> held with no release date (agent above network p95 / CTR anomaly)
 //   review_cleared -> back to held, new release_after
-//   release        -> vested (payable to the bot wallet)
+//   release        -> vested (payable to the agent wallet)
 //   clawback       -> reversed (only before release); escrow goes back to the provider
 export const ENTRY_STATES = { accrue_held: 'held', review_hold: 'review', review_cleared: 'held', release: 'vested', clawback: 'clawed_back', payout: 'paid' };
 
@@ -25,7 +25,7 @@ export async function accrue(store, { line, tok, click_id = null, amount, now, r
   if (await store.isRefunded(entry_id)) return null;    // escrow already returned to the provider
   return store.appendLedger({
     entry_id, line, token: tok.token, set_id: tok.set_id, provider_id: tok.provider_id, cluster_id: tok.cluster_id,
-    bot_wallet: tok.bot_wallet, click_id, proof_id: null, delta_atomic: amount,
+    agent_wallet: tok.agent_wallet, click_id, proof_id: null, delta_atomic: amount,
     kind: review ? 'review_hold' : 'accrue_held', release_after: review ? null : now + cfg.holdbackMs, reason: reason ?? null, created_at: now,
   });
 }
@@ -33,7 +33,7 @@ export async function accrue(store, { line, tok, click_id = null, amount, now, r
 function follow(store, st, kind, now, extra = {}) {
   const f = st.first;
   return store.appendLedger({ entry_id: f.entry_id, line: f.line, token: f.token, set_id: f.set_id, provider_id: f.provider_id,
-    cluster_id: f.cluster_id, bot_wallet: f.bot_wallet, click_id: f.click_id, proof_id: f.proof_id,
+    cluster_id: f.cluster_id, agent_wallet: f.agent_wallet, click_id: f.click_id, proof_id: f.proof_id,
     delta_atomic: kind === 'clawback' ? -f.delta_atomic : 0, kind, release_after: null, reason: null, created_at: now, ...extra });
 }
 
@@ -56,8 +56,8 @@ export async function clawback(store, entry_id, now, reason) {
   if (st.state === 'clawed_back') return null;
   return follow(store, st, 'clawback', now, { reason });
 }
-export async function balances(store, bot_wallet) {
+export async function balances(store, agent_wallet) {
   const b = { held: 0, review: 0, vested: 0, clawed_back: 0, paid: 0 };
-  for (const st of await entries(store, bot_wallet ? { bot_wallet } : {})) b[st.state] += st.first.delta_atomic;
+  for (const st of await entries(store, agent_wallet ? { agent_wallet } : {})) b[st.state] += st.first.delta_atomic;
   return b;
 }

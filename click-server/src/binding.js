@@ -1,10 +1,10 @@
-// Wallet-bound signed requests (EIP-191 personal_sign) for bot-side calls: proofs, earnings.
-// The bot signs a canonical message with the SAME wallet that paid x402 for the result set
-// (token.bot_wallet). Signature verification is injected (viem's verifyMessage in the API) so this
+// Wallet-bound signed requests (EIP-191 personal_sign) for agent-side calls: proofs, earnings.
+// The agent signs a canonical message with the SAME wallet that paid x402 for the result set
+// (token.agent_wallet). Signature verification is injected (viem's verifyMessage in the API) so this
 // module stays dependency-free and Workers-compatible.
 import { sha256Hex } from './b64.js';
 
-export const SIG_HEADERS = { wallet: 'x-bot-wallet', signature: 'x-bot-signature', timestamp: 'x-bot-timestamp' };
+export const SIG_HEADERS = { wallet: 'x-agent-wallet', signature: 'x-agent-signature', timestamp: 'x-agent-timestamp' };
 
 export const SIGNED_REQUEST_PREFIX = 'Botiny signed request v1';
 
@@ -16,14 +16,14 @@ export async function canonicalMessage({ method, path, wallet, timestamp, body }
 /**
  * Returns {ok, wallet, binding:'signature'|'header', error?}.
  * - Signature present: must verify, timestamp within cfg.sigMaxSkewMs, not replayed (store.useSignature).
- * - No signature: allowed only if cfg.allowUnsignedBotRequests (unsigned header binding, marked 'header').
+ * - No signature: allowed only if cfg.allowUnsignedAgentRequests (unsigned header binding, marked 'header').
  */
 export async function verifySignedRequest({ method, path, headers, body, now = Date.now(), cfg, verifyMessage, store }) {
   const h = k => headers[k] ?? headers[k.toLowerCase()] ?? null;
   const wallet = h(SIG_HEADERS.wallet); const signature = h(SIG_HEADERS.signature); const ts = h(SIG_HEADERS.timestamp);
   if (!wallet || !/^0x[0-9a-fA-F]{40}$/.test(wallet)) return { ok: false, error: 'wallet_required' };
   if (!signature) {
-    if (cfg.allowUnsignedBotRequests) return { ok: true, wallet: wallet.toLowerCase(), binding: 'header' };
+    if (cfg.allowUnsignedAgentRequests) return { ok: true, wallet: wallet.toLowerCase(), binding: 'header' };
     return { ok: false, error: 'signature_required' };
   }
   const t = Number(ts);

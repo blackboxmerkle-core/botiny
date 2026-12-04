@@ -1,7 +1,7 @@
 import "./helpers/testdb";
 // Click attestation queue against a local anvil chain (chain 31337) running the real ClickAttestation bytecode.
 import { tosHashOf, DEFAULT_TOS } from "../src/tos";
-const TOSH = tosHashOf(DEFAULT_TOS.bot);
+const TOSH = tosHashOf(DEFAULT_TOS.agent);
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
@@ -25,7 +25,7 @@ const DAY = 86_400_000;
 const anvilBin = [process.env.ANVIL_BIN, join(homedir(), ".foundry", "bin", "anvil"), "/usr/local/bin/anvil"].find(p => p && existsSync(p));
 const PORT = 18545 + Math.floor(Math.random() * 1000);
 const RPC = `http://127.0.0.1:${PORT}`;
-const bot = privateKeyToAccount(generatePrivateKey());
+const agent = privateKeyToAccount(generatePrivateKey());
 const chain = { id: 31337, name: "anvil", nativeCurrency: { name: "ETH", symbol: "ETH", decimals: 18 }, rpcUrls: { default: { http: [RPC] } } } as const;
 const pub = createPublicClient({ chain, transport: http(RPC) });
 let anvil: ChildProcess | null = null; let base = ""; let server: any; let CONTRACT = ""; let key = ""; let key2 = "";
@@ -51,7 +51,7 @@ after(async () => { server?.close(); await pool.end(); anvil?.kill(); });
 
 const admin = (p: string, body: any) => fetch(base + "/dashboard/api/admin" + p, { method: "POST", headers: H, body: JSON.stringify(body) }).then(async r => ({ status: r.status, ...(await r.json()) }));
 let n = 0;
-const rec = () => fetch(base + "/v1/recommend", { method: "POST", headers: { "content-type": "application/json", "X-TOS-ACCEPT": TOSH, "X-PAYMENT": `mock:a${Date.now()}${n++}:${bot.address}` },
+const rec = () => fetch(base + "/v1/recommend", { method: "POST", headers: { "content-type": "application/json", "X-TOS-ACCEPT": TOSH, "X-PAYMENT": `mock:a${Date.now()}${n++}:${agent.address}` },
   body: JSON.stringify({ query: "MCP server for browser automation", k: 8 }) }).then(r => r.json());
 const BROWSER = { "user-agent": "Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/141.0 Safari/537.36", accept: "text/html,application/xhtml+xml", "sec-fetch-mode": "navigate", "accept-language": "en-GB" };
 let ipn = 1;

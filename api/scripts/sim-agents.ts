@@ -1,4 +1,4 @@
-// Two simulated bot personas making REAL x402 payments on Base Sepolia TESTNET against the public URL.
+// Two simulated agent personas making REAL x402 payments on Base Sepolia TESTNET against the public URL.
 // Key: PAYER_PRIVATE_KEY (env only; never logged). Stop: npm run sim:stop (SIGTERM via logs/sim.pid).
 import { createWalletClient, createPublicClient, http, publicActions, erc20Abi } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
@@ -11,7 +11,7 @@ import { appendFileSync, readFileSync, writeFileSync, existsSync, mkdirSync, unl
 
 const USDC = "0x036CbD53842c5426634e7929541eC2318f3dCF7e";
 const MAX_PER_PAYMENT = 10_000n;                                   // 0.01 USDC hard cap
-const DAILY_BUDGET = BigInt(process.env.SIM_DAILY_BUDGET_ATOMIC ?? "500000"); // 0.5 USDC per bot per day
+const DAILY_BUDGET = BigInt(process.env.SIM_DAILY_BUDGET_ATOMIC ?? "500000"); // 0.5 USDC per agent per day
 const MIN_PAYER_BALANCE = 1_000_000n;                              // global stop below 1 USDC
 const MIN_MS = Number(process.env.SIM_MIN_MS ?? 60_000), MAX_MS = Number(process.env.SIM_MAX_MS ?? 180_000);
 const REPLAY_P = 0.25;
@@ -33,14 +33,14 @@ function baseUrl(): string {
 }
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" });
 function loadState(): any { try { return JSON.parse(readFileSync(STATE, "utf8")); } catch { return {}; } }
-function addSpend(bot: string, amt: bigint) { const s = loadState(); const k = today(); s[k] ??= {}; s[k][bot] = (BigInt(s[k][bot] ?? "0") + amt).toString(); writeFileSync(STATE, JSON.stringify(s, null, 1)); }
-const spent = (bot: string) => BigInt(loadState()[today()]?.[bot] ?? "0");
-const log = (bot: string, ev: string, data: object = {}) =>
-  appendFileSync(`logs/sim-${bot.replace(/[^A-Za-z0-9_-]/g, "_")}.log`, JSON.stringify({ at: new Date().toISOString(), bot, ev, ...data }) + "\n");
+function addSpend(agent: string, amt: bigint) { const s = loadState(); const k = today(); s[k] ??= {}; s[k][agent] = (BigInt(s[k][agent] ?? "0") + amt).toString(); writeFileSync(STATE, JSON.stringify(s, null, 1)); }
+const spent = (agent: string) => BigInt(loadState()[today()]?.[agent] ?? "0");
+const log = (agent: string, ev: string, data: object = {}) =>
+  appendFileSync(`logs/sim-${agent.replace(/[^A-Za-z0-9_-]/g, "_")}.log`, JSON.stringify({ at: new Date().toISOString(), agent, ev, ...data }) + "\n");
 
 const pick = <T>(a: T[]) => a[Math.floor(Math.random() * a.length)];
 const PERSONAS: Record<string, { lead: string[]; topics: string[]; tail: string[]; off: string[] }> = {
-  "research-bot": {
+  "research-agent": {
     lead: ["find", "best", "recommend", "which service for", "need an API to", "cheapest way to", "agent-payable API for"],
     topics: ["discover x402 paid APIs", "search a catalogue of agent services", "query open knowledge graph data with SPARQL", "settle USDC micropayments on Base",
       "look up package download statistics", "check known vulnerabilities for a package version", "x402 facilitator verify and settle", "list services on agentic market",
@@ -48,7 +48,7 @@ const PERSONAS: Record<string, { lead: string[]; topics: string[]; tail: string[
     tail: ["", " for a research agent", " pay per call", " with JSON output", " no API key", " via x402"],
     off: ["satellite imagery of crop fields", "real-time weather forecast API", "translate Swahili news articles", "historical FX rates for Zambian kwacha"],
   },
-  "dev-bot": {
+  "dev-agent": {
     lead: ["MCP server to", "tool for", "how do I", "recommend a dev tool to", "best MCP for", "agent tool that can"],
     topics: ["automate a browser and fill forms", "manage GitHub issues and pull requests", "read and write local files", "query Sentry errors and stack traces",
       "search Cloudflare Workers docs", "update Linear tickets", "edit Notion pages", "inspect git diff and commit", "fetch a web page as markdown",
@@ -57,50 +57,50 @@ const PERSONAS: Record<string, { lead: string[]; topics: string[]; tail: string[
     off: ["compile Rust to WebAssembly", "Kubernetes autoscaling advice", "generate unit tests for Java", "deploy a Django app"],
   },
 };
-function query(bot: string) {
-  const p = PERSONAS[bot];
+function query(agent: string) {
+  const p = PERSONAS[agent];
   const topic = Math.random() < 0.15 ? pick(p.off) : pick(p.topics);
   return `${pick(p.lead)} ${topic}${pick(p.tail)}`.replace(/\s+/g, " ").trim();
 }
 
 let stopping = false;
-const pastIds: Record<string, string[]> = { "research-bot": [], "dev-bot": [] };
+const pastIds: Record<string, string[]> = { "research-agent": [], "dev-agent": [] };
 const sleep = (ms: number) => new Promise<void>(r => { const t = setTimeout(r, ms); const iv = setInterval(() => { if (stopping) { clearTimeout(t); clearInterval(iv); r(); } }, 500); setTimeout(() => clearInterval(iv), ms + 10); });
 
 async function payerBalance() { return pub.readContract({ address: USDC, abi: erc20Abi, functionName: "balanceOf", args: [account.address] }); }
 
-async function step(bot: string) {
+async function step(agent: string) {
   const base = baseUrl();
-  if (pastIds[bot].length && Math.random() < REPLAY_P) {
-    const id = pick(pastIds[bot]);
-    const r = await fetch(`${base}/v1/requests/${id}/replay`, { headers: { "X-Bot-Id": bot, "ngrok-skip-browser-warning": "1" } });
+  if (pastIds[agent].length && Math.random() < REPLAY_P) {
+    const id = pick(pastIds[agent]);
+    const r = await fetch(`${base}/v1/requests/${id}/replay`, { headers: { "X-Agent-Id": agent, "ngrok-skip-browser-warning": "1" } });
     const j: any = await r.json().catch(() => ({}));
-    log(bot, j.match ? "replay_match" : "REPLAY_MISMATCH", { request_id: id, status: r.status, logged: j.logged_hash, replayed: j.replayed_hash, error: j.error });
+    log(agent, j.match ? "replay_match" : "REPLAY_MISMATCH", { request_id: id, status: r.status, logged: j.logged_hash, replayed: j.replayed_hash, error: j.error });
     return;
   }
   const bal = await payerBalance();
-  if (bal < MIN_PAYER_BALANCE) { log(bot, "GLOBAL_STOP_low_balance", { balance_atomic: bal.toString() }); stopping = true; return; }
-  if (spent(bot) + MAX_PER_PAYMENT > DAILY_BUDGET) { log(bot, "daily_budget_reached", { spent_atomic: spent(bot).toString() }); return; }
-  const q = query(bot), k = 3 + Math.floor(Math.random() * 3);
+  if (bal < MIN_PAYER_BALANCE) { log(agent, "GLOBAL_STOP_low_balance", { balance_atomic: bal.toString() }); stopping = true; return; }
+  if (spent(agent) + MAX_PER_PAYMENT > DAILY_BUDGET) { log(agent, "daily_budget_reached", { spent_atomic: spent(agent).toString() }); return; }
+  const q = query(agent), k = 3 + Math.floor(Math.random() * 3);
   const t0 = Date.now();
-  const r = await payFetch(`${base}/v1/recommend`, "/v1/recommend", { query: q, k }, JSON.stringify({ query: q, k }), { "X-Bot-Id": bot });
+  const r = await payFetch(`${base}/v1/recommend`, "/v1/recommend", { query: q, k }, JSON.stringify({ query: q, k }), { "X-Agent-Id": agent });
   const xpr = r.headers.get("x-payment-response");
   const pr = xpr ? decodeXPaymentResponse(xpr) : null;
   const body: any = await r.json().catch(() => ({}));
-  if (pr?.success) addSpend(bot, 1000n); // server price; capped by selector at MAX_PER_PAYMENT
-  if (r.status === 200) pastIds[bot].push(body.request_id);
-  log(bot, r.status === 200 ? "paid_ok" : "paid_FAIL", { status: r.status, ms: Date.now() - t0, query: q, k, request_id: body.request_id, response_hash: body.response_hash,
+  if (pr?.success) addSpend(agent, 1000n); // server price; capped by selector at MAX_PER_PAYMENT
+  if (r.status === 200) pastIds[agent].push(body.request_id);
+  log(agent, r.status === 200 ? "paid_ok" : "paid_FAIL", { status: r.status, ms: Date.now() - t0, query: q, k, request_id: body.request_id, response_hash: body.response_hash,
     tx: pr?.transaction, top: body.response?.results?.slice(0, 3).map((x: any) => x.name), error: body.error });
 }
 
-async function loop(bot: string, initialDelay: number) {
-  log(bot, "start", { base: baseUrl(), payer: account.address, daily_budget_atomic: DAILY_BUDGET.toString(), cap_atomic: MAX_PER_PAYMENT.toString() });
+async function loop(agent: string, initialDelay: number) {
+  log(agent, "start", { base: baseUrl(), payer: account.address, daily_budget_atomic: DAILY_BUDGET.toString(), cap_atomic: MAX_PER_PAYMENT.toString() });
   await sleep(initialDelay);
   while (!stopping) {
-    try { await step(bot); } catch (e: any) { log(bot, "error", { error: String(e?.shortMessage ?? e?.message ?? e).slice(0, 300) }); }
+    try { await step(agent); } catch (e: any) { log(agent, "error", { error: String(e?.shortMessage ?? e?.message ?? e).slice(0, 300) }); }
     await sleep(MIN_MS + Math.random() * (MAX_MS - MIN_MS));
   }
-  log(bot, "stopped");
+  log(agent, "stopped");
 }
 
 // ---------------- Simulated advertisers: prepay via x402 (small, capped) and bid ----------------
@@ -149,7 +149,7 @@ async function advStep(id: string) {
   if (bal < 2000n && topped + ADV_TOPUP <= ADV_CAP_TOTAL && since > ADV_REFILL_GAP_MS) {
     const payer = await payerBalance();
     if (payer < MIN_PAYER_BALANCE) { log(id, "GLOBAL_STOP_low_balance", {}); stopping = true; return; }
-    const r = await payFetch(`${baseUrl()}/v1/advertisers/me/topup?amount_atomic=${ADV_TOPUP}`, "/v1/advertisers/me/topup", { advertiser_id: id, amount_atomic: Number(ADV_TOPUP) }, undefined, { ...B, "X-Bot-Id": id });
+    const r = await payFetch(`${baseUrl()}/v1/advertisers/me/topup?amount_atomic=${ADV_TOPUP}`, "/v1/advertisers/me/topup", { advertiser_id: id, amount_atomic: Number(ADV_TOPUP) }, undefined, { ...B, "X-Agent-Id": id });
     const xpr = r.headers.get("x-payment-response"); const pr = xpr ? decodeXPaymentResponse(xpr) : null;
     const j: any = await r.json().catch(() => ({}));
     if (r.status === 200) { st[id].last_topup = Date.now(); writeFileSync(ADV_FILE, JSON.stringify(st, null, 1)); }
@@ -170,4 +170,4 @@ if (existsSync(PID)) { try { process.kill(Number(readFileSync(PID, "utf8")), 0);
 writeFileSync(PID, String(process.pid));
 const shutdown = () => { stopping = true; };
 process.on("SIGTERM", shutdown); process.on("SIGINT", shutdown);
-Promise.all([loop("research-bot", 2_000), loop("dev-bot", 20_000), advLoop("adv:sim-scout", 5_000), advLoop("adv:sim-forge", 12_000)]).finally(() => { try { unlinkSync(PID); } catch {} process.exit(0); });
+Promise.all([loop("research-agent", 2_000), loop("dev-agent", 20_000), advLoop("adv:sim-scout", 5_000), advLoop("adv:sim-forge", 12_000)]).finally(() => { try { unlinkSync(PID); } catch {} process.exit(0); });

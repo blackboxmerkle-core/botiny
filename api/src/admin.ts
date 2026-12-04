@@ -7,7 +7,7 @@ import { audit, actorOf, payToState, setPayTo, rotateRelayer, GRACE_SEC } from "
 import { addBan, revokeBan } from "./bans";
 const q = async (sql: string, p: any[] = []) => (await pool.query(sql, p)).rows;
 const fail = (res: express.Response, e: any) => res.status(e?.status ?? (e?.code === "23505" ? 409 : 500)).json({ error: String(e?.message ?? e), ...(typeof e?.code === "string" && e.code !== "23505" ? { code: e.code } : {}) });
-export const SIM_BOTS = ["research-bot", "dev-bot"];
+export const SIM_AGENTS = ["research-agent", "dev-agent"];
 const USDC = "0x036CbD53842c5426634e7929541eC2318f3dCF7e";
 
 export function adminRouter() {
@@ -55,17 +55,17 @@ export function adminRouter() {
     try { res.json(await setBid(req.params.lid, { bid_atomic: req.body?.bid_atomic, paused: req.body?.paused }, "admin")); } catch (e) { fail(res, e); }
   });
 
-  // ---------- "Try a search" as a simulator bot: server-side REAL x402 payment (testnet, capped) ----------
+  // ---------- "Try a search" as a simulator agent: server-side REAL x402 payment (testnet, capped) ----------
   r.post("/api/try", async (req, res) => {
-    const bot = String(req.body?.bot_id ?? ""), query = String(req.body?.query ?? ""), k = Number(req.body?.k ?? 5);
-    if (!SIM_BOTS.includes(bot)) return res.status(400).json({ error: "bot_id must be one of " + SIM_BOTS.join(", ") });
+    const agent = String(req.body?.agent_id ?? ""), query = String(req.body?.query ?? ""), k = Number(req.body?.k ?? 5);
+    if (!SIM_AGENTS.includes(agent)) return res.status(400).json({ error: "agent_id must be one of " + SIM_AGENTS.join(", ") });
     const url = `http://127.0.0.1:${req.socket.localPort}/v1/recommend`;
-    const init = { method: "POST", headers: { "content-type": "application/json", "X-Bot-Id": bot } as Record<string, string>, body: JSON.stringify({ query, k }) };
+    const init = { method: "POST", headers: { "content-type": "application/json", "X-Agent-Id": agent } as Record<string, string>, body: JSON.stringify({ query, k }) };
     try {
       let r2: Response;
       if (MODE === "mock") {
         init.headers["X-PAYMENT"] = `mock:try${Date.now()}${Math.floor(Math.random() * 1e6)}`;
-        init.headers["X-TOS-ACCEPT"] = (await (await import("./tos")).currentTos("bot")).sha256;
+        init.headers["X-TOS-ACCEPT"] = (await (await import("./tos")).currentTos("agent")).sha256;
         r2 = await fetch(url, init);
       } else {
         // Real payer signing inside the API process is OFF by default (security audit item 8): the API never needs a payer
@@ -76,19 +76,19 @@ export function adminRouter() {
         const { privateKeyToAccount } = await import("viem/accounts");
         const { paidFetch } = await import("./payclient");
         const account = privateKeyToAccount((raw.startsWith("0x") ? raw : "0x" + raw) as `0x${string}`);
-        r2 = (await paidFetch(url, "/v1/recommend", { query, k }, init.body, { account, networks: ["base-sepolia"], maxAmount: 10_000n, headers: { "X-Bot-Id": bot } })).res;
+        r2 = (await paidFetch(url, "/v1/recommend", { query, k }, init.body, { account, networks: ["base-sepolia"], maxAmount: 10_000n, headers: { "X-Agent-Id": agent } })).res;
       }
       const body: any = await r2.json().catch(() => ({}));
       const row = body.request_id ? (await q(`SELECT payment_amount_atomic::text amount_atomic, payment_status, settle_tx, payer, payment_mode, payment_network, settle_via, tos_version, tos_hash FROM requests WHERE request_id=$1`, [body.request_id]))[0] : null;
-      res.status(r2.status === 200 ? 200 : 502).json({ status: r2.status, bot_id: bot, ...body, payment: row });
+      res.status(r2.status === 200 ? 200 : 502).json({ status: r2.status, agent_id: agent, ...body, payment: row });
     } catch (e: any) { res.status(502).json({ error: String(e?.shortMessage ?? e?.message ?? e).slice(0, 300) }); }
   });
-  r.get("/api/bots/:bot/history", async (req, res) => { const { pageArgs } = await import("./dashboard"); const pg = pageArgs(req.query, 2); pg.limit = Math.min(pg.limit, Number(req.query.limit) || 25); const rows = await q(
+  r.get("/api/agents/:agent/history", async (req, res) => { const { pageArgs } = await import("./dashboard"); const pg = pageArgs(req.query, 2); pg.limit = Math.min(pg.limit, Number(req.query.limit) || 25); const rows = await q(
     `SELECT r.request_id, r.received_at, r.request_canonical::json->>'query' AS query, r.payment_status, r.settle_tx, r.settle_error, r.response_hash,
             r.payment_amount_atomic::text amount_atomic, r.settings_version,
             (SELECT json_agg(json_build_object('rank',x->'rank','name',x->'name','sponsored',COALESCE((x->>'sponsored')::bool,false)) ORDER BY (x->>'rank')::int)
                FROM json_array_elements(r.response_canonical::json->'results') x) AS results
-       FROM requests r WHERE r.bot_id=$1${pg.where} ORDER BY r.received_at DESC, r.request_id DESC LIMIT ${pg.limit}`, [req.params.bot, ...pg.params]);
+       FROM requests r WHERE r.agent_id=$1${pg.where} ORDER BY r.received_at DESC, r.request_id DESC LIMIT ${pg.limit}`, [req.params.agent, ...pg.params]);
     if (rows.length === pg.limit) res.set("X-Next-Before", new Date(rows[rows.length - 1].received_at).toISOString());
     res.json(rows); });
   // ---------- Wallets (public addresses only; keys never leave the server) ----------
@@ -97,7 +97,7 @@ export function adminRouter() {
     const { PAYER } = await import("./chain");
     res.json({ pay_to: await payToState(), grace_sec: GRACE_SEC, history: await q("SELECT version, pay_to, changed_by, note, created_at FROM wallet_settings ORDER BY version DESC LIMIT 50"),
       relayer: { address: relayerAddress(), fallback_enabled: fallbackOn(), gas: MODE === "mock" ? [] : await gasStatus().catch(() => []) },
-      payer: { address: PAYER, used_by: SIM_BOTS, note: "simulator/test payer; key held only in the sim process environment" } });
+      payer: { address: PAYER, used_by: SIM_AGENTS, note: "simulator/test payer; key held only in the sim process environment" } });
   });
   r.post("/api/admin/wallets/payto", async (req, res) => {
     try { res.json(await setPayTo(String(req.body?.address ?? ""), String(req.body?.confirm ?? ""), actorOf(req.headers.authorization), req.body?.note ?? null)); } catch (e) { fail(res, e); }
@@ -127,7 +127,7 @@ export function adminRouter() {
     bans: await q(`SELECT *, (revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())) AS active FROM bans ORDER BY active DESC, ban_id DESC LIMIT 200`),
     events: await q("SELECT e.*, b.kind, b.value FROM ban_events e JOIN bans b USING (ban_id) ORDER BY e.id DESC LIMIT 100"),
     blocked_24h: (await q("SELECT count(*)::int n FROM ban_events WHERE event='blocked' AND at > now() - interval '24 hours'"))[0].n,
-    note: "X-Bot-Id is self-declared (weak); wallet and IP/CIDR bans are the strong ones." }));
+    note: "X-Agent-Id is self-declared (weak); wallet and IP/CIDR bans are the strong ones." }));
   r.post("/api/admin/bans", async (req, res) => {
     try { res.status(201).json(await addBan({ kind: req.body?.kind, value: req.body?.value, reason: req.body?.reason, expires_at: req.body?.expires_at || null }, actorOf(req.headers.authorization))); } catch (e) { fail(res, e); }
   });
@@ -136,11 +136,11 @@ export function adminRouter() {
   // ---------- Terms of Service (DRAFT placeholder; each save = new version) ----------
   r.get("/api/admin/tos", async (_q2, res) => {
     const { currentTos, tosHistory } = await import("./tos");
-    res.json({ bot: { current: await currentTos("bot"), history: await tosHistory("bot") }, advertiser: { current: await currentTos("advertiser"), history: await tosHistory("advertiser") } });
+    res.json({ agent: { current: await currentTos("agent"), history: await tosHistory("agent") }, advertiser: { current: await currentTos("advertiser"), history: await tosHistory("advertiser") } });
   });
   r.post("/api/admin/tos", async (req, res) => {
     const { saveTos } = await import("./tos");
-    const kind = req.body?.kind; if (kind !== "bot" && kind !== "advertiser") return res.status(400).json({ error: "kind must be bot|advertiser" });
+    const kind = req.body?.kind; if (kind !== "agent" && kind !== "advertiser") return res.status(400).json({ error: "kind must be agent|advertiser" });
     try { const t = await saveTos(kind, String(req.body?.body ?? ""), req.body?.note ?? null); await audit(actorOf(req.headers.authorization), "tos_save", { kind, version: t.version, sha256: t.sha256 }); res.json(t); } catch (e) { fail(res, e); }
   });
   return r;

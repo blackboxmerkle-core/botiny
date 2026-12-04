@@ -9,7 +9,10 @@ export function assertTestDbUrl(url: string | undefined) {
 if (process.env.NODE_TEST_CONTEXT) assertTestDbUrl(process.env.DATABASE_URL);
 export const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL ?? "postgres://bot:bot@localhost:5432/botiny" });
 if (process.env.NODE_TEST_CONTEXT) pool.on("connect", c => { c.query("SELECT current_database() d").then(r => { if (!String(r.rows[0].d).endsWith("_test")) { console.error("connected to non-_test db in tests; exiting"); process.exit(1); } }).catch(() => {}); });
+/** Migrations that must run before schema.sql (they rename things the idempotent schema files now reference). */
+export const PRE_SCHEMA = ["0013_rename_to_agent.sql"];
 export async function migrate() {
+  await runMigrations(PRE_SCHEMA);
   await pool.query(readFileSync(join(__dirname, "..", "db", "schema.sql"), "utf8"));
   await migrateClickSchema();
   await runMigrations();
@@ -27,17 +30,17 @@ export function migrationFiles(names: string[]) {
   for (const f of files) { const p = f.slice(0, 4); if (seen.has(p)) throw new Error(`duplicate migration prefix ${p}: ${seen.get(p)} and ${f}`); seen.set(p, f); }
   return files;
 }
-export async function runMigrations() {
+export async function runMigrations(only?: string[]) {
   const dir = join(__dirname, "..", "db", "migrations");
   if (!existsSync(dir)) return;
   const c = await pool.connect();
   try {
     await c.query("BEGIN"); await c.query("SELECT pg_advisory_xact_lock(424243)");
     await c.query("CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())");
-    const files = migrationFiles(readdirSync(dir));
+    const files = migrationFiles(readdirSync(dir)).filter(f => !only || only.includes(f));
     const applied = (await c.query("SELECT name FROM schema_migrations")).rows.map(r => r.name as string);
     const foreign = applied.filter(n => !files.includes(n));
-    if (foreign.length) console.warn(`schema_migrations lists migrations not in this checkout (another branch/tool?): ${foreign.join(", ")}`);
+    if (foreign.length && !only) console.warn(`schema_migrations lists migrations not in this checkout (another branch/tool?): ${foreign.join(", ")}`);
     for (const f of files) {
       if ((await c.query("SELECT 1 FROM schema_migrations WHERE name=$1", [f])).rows.length) continue;
       await c.query(readFileSync(join(dir, f), "utf8"));

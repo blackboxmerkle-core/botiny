@@ -30,10 +30,10 @@ const PORT = 18650, RPC = `http://127.0.0.1:${PORT}`;
     await fetch(`${base}/v1/advertisers/me/listings/${l.listing_id}/incentive`, { method: "PUT", headers: { "content-type": "application/json", authorization: "Bearer " + key }, body: JSON.stringify({ show_atomic: 50, click_atomic: 100 }) });
   }
   await fetch(base + "/dashboard/api/admin/advertisers/adv:demo/credit", { method: "POST", headers: AUTH, body: JSON.stringify({ amount_atomic: 100000 }) });
-  const bot = privateKeyToAccount(generatePrivateKey()); const UA = "Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/141.0 Safari/537.36";
+  const agent = privateKeyToAccount(generatePrivateKey()); const UA = "Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/141.0 Safari/537.36";
   let ip = 1; const ids: string[] = [];
   for (let i = 0; i < 18; i++) {
-    const r = await (await fetch(base + "/v1/recommend", { method: "POST", headers: { "content-type": "application/json", "X-TOS-ACCEPT": tosHashOf(DEFAULT_TOS.bot), "X-PAYMENT": `mock:d${i}${Date.now()}:${bot.address}` }, body: JSON.stringify({ query: "MCP server for browser automation", k: 8 }) })).json();
+    const r = await (await fetch(base + "/v1/recommend", { method: "POST", headers: { "content-type": "application/json", "X-TOS-ACCEPT": tosHashOf(DEFAULT_TOS.agent), "X-PAYMENT": `mock:d${i}${Date.now()}:${agent.address}` }, body: JSON.stringify({ query: "MCP server for browser automation", k: 8 }) })).json();
     for (const l of r.click_links.filter((c: any) => c.click_incentive_atomic > 0)) {
       const ua = i % 6 === 5 ? "Slackbot-LinkExpanding 1.0" : i % 7 === 3 ? "Mozilla/5.0 HeadlessChrome/120" : UA;
       const res = await fetch(`${base}/c/${l.short_url.split("/").pop()}`, { redirect: "manual", headers: { "user-agent": ua, accept: "text/html", "sec-fetch-mode": "navigate", "accept-language": "en-GB", "x-forwarded-for": `82.40.${ip++}.7` } });

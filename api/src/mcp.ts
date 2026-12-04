@@ -85,11 +85,11 @@ async function callTool(req: express.Request, base: string, name: string, args: 
   const insufficient = async () => toolError({ error: "insufficient_credit", message: `credit balance ${await creditBalance(pool, acct.wallet)} < ${price} atomic per query; top up at ${base}/v1/credits/topup (or pay per query via x402 at ${base}/v1/recommend)`,
     balance_atomic: await creditBalance(pool, acct.wallet), required_atomic: Number(price), ...(await topupHint(base)) });
   if ((await creditBalance(pool, acct.wallet)) < Number(price)) return insufficient();
-  const { executeSearch, creditPay, botId } = await import("./app");
+  const { executeSearch, creditPay, agentId } = await import("./app");
   const request_id = "req_" + randomUUID();
   const { pay, tos } = await creditPay(acct.wallet, price, request_id);
   try {
-    const r = await executeSearch({ request_id, inp, settings_version, settings, pay, tos, credit: { wallet: acct.wallet }, price, bot_id: botId(req) ?? "mcp", channel: "mcp",
+    const r = await executeSearch({ request_id, inp, settings_version, settings, pay, tos, credit: { wallet: acct.wallet }, price, agent_id: agentId(req) ?? "mcp", channel: "mcp",
       client_req: { ip: clientIp(req), ua: req.get("user-agent") ?? "", acceptLanguage: req.get("accept-language") ?? "" } });
     return toolOk({ request_id, response_hash: r.out.hash, response: r.out.body, click_links: r.click_links,
       payment: { method: "credits", debited_atomic: Number(price), credit_balance_atomic: r.creditAfter, queries_remaining: Math.floor(r.creditAfter! / Number(price)) },

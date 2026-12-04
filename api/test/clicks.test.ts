@@ -1,5 +1,5 @@
 import { tosHashOf, DEFAULT_TOS } from "../src/tos";
-const TOSH = tosHashOf(DEFAULT_TOS.bot);
+const TOSH = tosHashOf(DEFAULT_TOS.agent);
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
@@ -52,7 +52,7 @@ test("unfunded advertiser: links issued but zero incentive, no escrow, nothing n
 test("funded: caps applied, escrow in same tx as request/impressions, tokens verify, hash excludes links, replay matches", async () => {
   await admin(`/advertisers/adv:inc/credit`, { amount_atomic: 5000 });
   const before = await balance("adv:inc");
-  const r = await rec(Q, 8, { "X-Bot-Channel": "chat" });
+  const r = await rec(Q, 8, { "X-Agent-Channel": "chat" });
   assert.equal(r.status, 200);
   const fee = 1000; // default query_price_atomic
   const all = r.click_links.filter((c: any) => [L1, L2, L3].includes(c.listing_id));
@@ -78,7 +78,7 @@ test("funded: caps applied, escrow in same tx as request/impressions, tokens ver
   const { verifyToken } = await import(pathToFileURL(join(__dirname, "..", "..", "click-server", "src", "token.js")).href);
   const k = (await clickKeys())!;
   const v = await verifyToken({ [k.kid]: k.publicKey }, mine[0].harvest_token);
-  assert.equal(v.ok, true); assert.equal(v.payload.bot_wallet, "0x00000000000000000000000000000000000000b0"); assert.equal(v.payload.channel, "chat");
+  assert.equal(v.ok, true); assert.equal(v.payload.agent_wallet, "0x00000000000000000000000000000000000000b0"); assert.equal(v.payload.channel, "chat");
   // response hash covers only the ranked response; links are a sibling
   assert.equal(r.response_hash, sha256(canonicalize(r.response)));
   assert.ok(!JSON.stringify(r.response).includes("hv_"));

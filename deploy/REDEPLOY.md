@@ -1,0 +1,82 @@
+# Botiny testnet host — redeploy and domain cutover
+
+Deploy root: `/home/botiny/botiny`
+Public URL (today): `https://preview.botiny.blackboxmerkle.xyz` (bare IP still served at `http://77.216.191.89`)
+Compose project: `botiny` (restart: unless-stopped)
+
+## Redeploy (code or image)
+
+From a checkout of this repo, with SSH access as `botiny@77.216.191.89`:
+
+```bash
+# 0. Back up the database first (keep the dump)
+ssh botiny@77.216.191.89 'cd ~/botiny && mkdir -p backups && docker compose exec -T postgres pg_dump -U bot -Fc botiny > backups/botiny-$(date +%Y%m%d-%H%M).dump'
+
+# 1. Sync the app directories (no .git, no .env, no node_modules, no logs)
+for d in api crawler click-server portal-app ops; do
+  rsync -az --delete --exclude 'node_modules/' --exclude '.env' --exclude 'logs/' \
+    $d/ botiny@77.216.191.89:~/botiny/$d/
+done
+rsync -az --delete website/public/ botiny@77.216.191.89:~/botiny/website/public/
+# deploy/ holds the Dockerfile, compose file, Caddyfile and .dockerignore (stored as dockerignore)
+scp deploy/Dockerfile deploy/docker-compose.yml deploy/Caddyfile botiny@77.216.191.89:~/botiny/
+scp deploy/dockerignore botiny@77.216.191.89:~/botiny/.dockerignore
+
+# 2. Rebuild and restart (migrations run when the API starts)
+ssh botiny@77.216.191.89 'cd ~/botiny && docker compose build api sim-agents && docker compose --profile sim up -d --remove-orphans && docker builder prune -f'
+```
+
+Keep `/home/botiny/botiny/.env` (0600) untouched.
+
+Database volume `pgdata` is preserved across rebuilds. Do not run `docker compose down -v` unless you intend to destroy the database.
+
+## Logs and status
+
+```bash
+ssh botiny@77.216.191.89 'cd ~/botiny && docker compose ps && docker compose logs --tail=100 api crawler caddy postgres'
+```
+
+## Restore the catalogue again (destructive)
+
+```bash
+cd ~/botiny
+docker compose stop api crawler
+docker compose exec -T postgres psql -U bot -d postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='botiny';"
+docker compose exec -T postgres dropdb -U bot botiny
+docker compose exec -T postgres createdb -U bot botiny
+docker compose exec -T postgres psql -U bot -d botiny -v ON_ERROR_STOP=1 < backups/pre-feed-0011.sql
+docker compose up -d api crawler
+# API start applies migrations 0011 and 0012
+```
+
+## Domain and HTTPS (already on preview.botiny.blackboxmerkle.xyz)
+
+To point a second hostname (for example botiny.si) at this server later
+
+1. Create an A record (and AAAA if the server has IPv6) for the hostname, pointing at `77.216.191.89`.
+2. On the server, edit `/home/botiny/botiny/Caddyfile`: change the site address from `:80` to the hostname, for example:
+
+   ```
+   botiny.si {
+     encode gzip
+     header -Server
+     @api path /v1/* /api/* /dashboard /dashboard/* /portal /portal/* /mcp /c/* /r/* /advertiser /.well-known/*
+     handle @api { reverse_proxy api:8402 }
+     @root path / /index.html
+     handle @root { redir * /portal/signin.html 302 }
+     handle { root * /usr/share/caddy/website; file_server }
+   }
+   ```
+
+3. In `/home/botiny/botiny/.env` set:
+
+   `PUBLIC_BASE_URL=https://<hostname>`
+   `SIWE_DOMAIN=<hostname>`
+   `CLICK_SHORT_BASE=https://<hostname>/c`
+
+4. If ufw has been enabled, allow 80 and 443 (22 must stay allowed).
+5. `cd ~/botiny && docker compose up -d` — Caddy obtains a Let's Encrypt certificate automatically.
+
+## Secrets
+
+Server env: `/home/botiny/botiny/.env` (mode 0600). A copy of the generated and reused server secrets is on the operator box at `/workspace/botiny/deploy/botiny-server-secrets.env` (0600; a symlink remains at `/workspace/botiny-server-secrets.env`). The payer key is not on the server.

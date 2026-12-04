@@ -1,7 +1,7 @@
 /**
  * Minimal x402 'exact' EVM client that ALSO accepts the ToS by binding it into the EIP-3009 nonce:
  *   nonce = keccak256(tosHash || keccak256(canonicalJSON({route, params})) || salt)
- * Used by sim bots, scripts/pay-recommend.ts and the dashboard "Try a search". Testnet only; caller supplies caps.
+ * Used by sim agents, scripts/pay-recommend.ts and the dashboard "Try a search". Testnet only; caller supplies caps.
  */
 import { toHex } from "viem";
 import { randomBytes } from "node:crypto";

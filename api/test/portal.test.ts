@@ -1,5 +1,5 @@
 import { tosHashOf, DEFAULT_TOS } from "../src/tos";
-const TOSH = tosHashOf(DEFAULT_TOS.bot);
+const TOSH = tosHashOf(DEFAULT_TOS.agent);
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
@@ -28,22 +28,22 @@ const admin = (p: string, body?: any) => fetch(base + "/dashboard" + p, { method
 async function siwe(acct: any, o: { roles?: string[]; chainId?: number; domain?: string; resources?: string[]; nonce?: string } = {}) {
   const nonce = o.nonce ?? (await get("/v1/auth/siwe/nonce")).nonce;
   const message = createSiweMessage({ domain: o.domain ?? host, address: acct.address, statement: "Sign in to Botiny (testnet).", uri: `http://${o.domain ?? host}`, version: "1",
-    chainId: o.chainId ?? 84532, nonce, issuedAt: new Date(), resources: o.resources ?? (o.roles ?? ["bot_owner"]).map(r => `botiny:role:${r}`) });
+    chainId: o.chainId ?? 84532, nonce, issuedAt: new Date(), resources: o.resources ?? (o.roles ?? ["agent_owner"]).map(r => `botiny:role:${r}`) });
   return { message, signature: await acct.signMessage({ message }), nonce };
 }
 const signIn = async (acct: any, roles?: string[], extra: any = {}) => post("/v1/auth/siwe/verify", { ...(await siwe(acct, { roles })), ...extra });
-const rec = (payer: string, bot: string | null) => fetch(base + "/v1/recommend", { method: "POST", headers: { "content-type": "application/json", "X-TOS-ACCEPT": TOSH,
-  "X-PAYMENT": `mock:pp${Date.now()}${n++}:${payer}`, ...(bot ? { "X-Bot-Id": bot } : {}) }, body: JSON.stringify({ query: "vector database MCP server", k: 5 }) }).then(J);
+const rec = (payer: string, agent: string | null) => fetch(base + "/v1/recommend", { method: "POST", headers: { "content-type": "application/json", "X-TOS-ACCEPT": TOSH,
+  "X-PAYMENT": `mock:pp${Date.now()}${n++}:${payer}`, ...(agent ? { "X-Agent-Id": agent } : {}) }, body: JSON.stringify({ query: "vector database MCP server", k: 5 }) }).then(J);
 
 test("SIWE: nonce, verify, session, logout; nonce single-use; domain/chain/signature checks", async () => {
   const nn = await get("/v1/auth/siwe/nonce");
   assert.equal(nn.status, 200); assert.ok(nn.nonce.length >= 8); assert.ok(Date.parse(nn.expires_at) > Date.now()); assert.equal(nn.chain_id, 84532);
   const s = await siwe(owner);
   const v = await post("/v1/auth/siwe/verify", s);
-  assert.equal(v.status, 200); assert.equal(v.address, owner.address.toLowerCase()); assert.deepEqual(v.roles, ["bot_owner"]); assert.match(v.session_token, /^bts_/);
+  assert.equal(v.status, 200); assert.equal(v.address, owner.address.toLowerCase()); assert.deepEqual(v.roles, ["agent_owner"]); assert.match(v.session_token, /^bts_/);
   const ck = v.headers.get("set-cookie")!; assert.match(ck, /botiny_session=bts_/); assert.match(ck, /HttpOnly/); assert.match(ck, /SameSite=Strict/);
   assert.equal((await post("/v1/auth/siwe/verify", s)).error, "nonce_expired", "nonce replay rejected");
-  const sess = await get("/v1/auth/session", v.session_token); assert.equal(sess.address, owner.address.toLowerCase()); assert.deepEqual(sess.roles, ["bot_owner"]);
+  const sess = await get("/v1/auth/session", v.session_token); assert.equal(sess.address, owner.address.toLowerCase()); assert.deepEqual(sess.roles, ["agent_owner"]);
   // cookie auth works for GET; cookie writes need X-Botiny-Client
   const cookie = ck.split(";")[0];
   assert.equal((await fetch(base + "/v1/auth/session", { headers: { cookie } }).then(J)).status, 200);
@@ -63,8 +63,8 @@ test("advertiser wallet <-> API key link: invalid / linked elsewhere / role gati
   _resetRateLimits();
   advKey = (await admin("/api/admin/advertisers", { advertiser_id: "adv:portal", name: "Portal Adv" })).api_key;
   LID = (await fetch(base + "/v1/listings", { method: "POST", headers: H, body: JSON.stringify({ provider_id: "adv:portal", name: "Portal vector database MCP", description: "MCP server exposing a vector database", address: "https://portal-adv.example.com/mcp", kind: "mcp" }) }).then(J)).listing_id;
-  const a = await signIn(owner, ["bot_owner", "advertiser"]);
-  assert.deepEqual(a.roles, ["bot_owner"]); assert.equal(a.advertiser.link_required, true);
+  const a = await signIn(owner, ["agent_owner", "advertiser"]);
+  assert.deepEqual(a.roles, ["agent_owner"]); assert.equal(a.advertiser.link_required, true);
   assert.equal((await get("/v1/advertisers/me", a.session_token)).status, 401, "no advertiser role yet");
   assert.equal((await post("/v1/advertisers/me/link-key", { api_key: "adv_nope" }, a.session_token)).error, "api_key_invalid");
   const l = await post("/v1/advertisers/me/link-key", { api_key: advKey }, a.session_token);
@@ -121,48 +121,48 @@ test("campaigns: list with pacing.ts fields, dry-run draft, insufficient balance
 
 test("agent-owner monitoring is scoped to the signed-in wallet (+ linked wallets); replay MATCH; appeal", async () => {
   _resetRateLimits();
-  for (let i = 0; i < 3; i++) assert.equal((await rec(owner.address, "portal-bot")).status, 200);
+  for (let i = 0; i < 3; i++) assert.equal((await rec(owner.address, "portal-agent")).status, 200);
   assert.equal((await rec(owner.address, null)).status, 200);
-  assert.equal((await rec(other.address, "other-bot")).status, 200);
+  assert.equal((await rec(other.address, "other-agent")).status, 200);
   const tok = (await signIn(owner)).session_token;
-  const me = await get("/v1/bots/me", tok);
-  assert.deepEqual(me.bots.map((b: any) => b.bot_id).sort(), [null, "portal-bot"].sort());
-  const pb = me.bots.find((b: any) => b.bot_id === "portal-bot");
+  const me = await get("/v1/agents/me", tok);
+  assert.deepEqual(me.agents.map((b: any) => b.agent_id).sort(), [null, "portal-agent"].sort());
+  const pb = me.agents.find((b: any) => b.agent_id === "portal-agent");
   assert.equal(pb.queries_30d, 3); assert.equal(pb.ban.status, "not banned"); assert.deepEqual(pb.paying_wallets, [owner.address.toLowerCase()]);
-  const st = await get("/v1/bots/me/portal-bot/stats?range=24h", tok);
+  const st = await get("/v1/agents/me/portal-agent/stats?range=24h", tok);
   assert.equal(st.queries, 3); assert.equal(st.clicks.by_rank.length, 10); assert.ok("organic" in st.results_mix); assert.equal(st.bucket, "hour");
-  assert.equal((await get("/v1/bots/me/_none/stats", tok)).queries, 1);
-  assert.equal((await get("/v1/bots/me/other-bot/stats", tok)).status, 404, "other wallet's bot not visible");
-  const rq = await get("/v1/bots/me/portal-bot/requests?limit=2", tok);
+  assert.equal((await get("/v1/agents/me/_none/stats", tok)).queries, 1);
+  assert.equal((await get("/v1/agents/me/other-agent/stats", tok)).status, 404, "other wallet's agent not visible");
+  const rq = await get("/v1/agents/me/portal-agent/requests?limit=2", tok);
   assert.equal(rq.requests.length, 2); assert.ok(rq.next_cursor);
-  const rq2 = await get(`/v1/bots/me/portal-bot/requests?limit=2&cursor=${rq.next_cursor}`, tok); assert.equal(rq2.requests.length, 1); assert.equal(rq2.next_cursor, null);
-  const csv = await fetch(base + "/v1/bots/me/portal-bot/requests?format=csv", { headers: { authorization: "Bearer " + tok } });
+  const rq2 = await get(`/v1/agents/me/portal-agent/requests?limit=2&cursor=${rq.next_cursor}`, tok); assert.equal(rq2.requests.length, 1); assert.equal(rq2.next_cursor, null);
+  const csv = await fetch(base + "/v1/agents/me/portal-agent/requests?format=csv", { headers: { authorization: "Bearer " + tok } });
   assert.match(csv.headers.get("content-type")!, /text\/csv/); assert.equal((await csv.text()).trim().split("\n").length, 4);
   for (const r of [...rq.requests, ...rq2.requests]) { const rp = await get(r.replay_url); assert.equal(rp.match, true, "replay MATCH " + r.request_id); assert.equal(rp.logged_hash, r.response_hash); }
   // link a second paying wallet (SIWE signed by that wallet, resource botiny:link:<owner>)
-  const noRes = await siwe(other); assert.equal((await post("/v1/bots/me/wallets", { siwe_message: noRes.message, signature: noRes.signature }, tok)).error, "link_resource_missing");
+  const noRes = await siwe(other); assert.equal((await post("/v1/agents/me/wallets", { siwe_message: noRes.message, signature: noRes.signature }, tok)).error, "link_resource_missing");
   const ln = await siwe(other, { resources: [`botiny:link:${owner.address.toLowerCase()}`] });
-  assert.equal((await post("/v1/bots/me/wallets", { siwe_message: ln.message, signature: ln.signature }, tok)).status, 201);
-  assert.ok((await get("/v1/bots/me", tok)).bots.some((b: any) => b.bot_id === "other-bot"));
+  assert.equal((await post("/v1/agents/me/wallets", { siwe_message: ln.message, signature: ln.signature }, tok)).status, 201);
+  assert.ok((await get("/v1/agents/me", tok)).agents.some((b: any) => b.agent_id === "other-agent"));
   const s3 = (await signIn(stranger)).session_token;
   const ln2 = await siwe(other, { resources: [`botiny:link:${stranger.address.toLowerCase()}`] });
-  assert.equal((await post("/v1/bots/me/wallets", { siwe_message: ln2.message, signature: ln2.signature }, s3)).error, "wallet_linked_elsewhere");
-  assert.deepEqual((await get("/v1/bots/me", s3)).bots, []);
-  const ns = await get("/v1/bots/me/_none/stats?range=7d", s3); assert.equal(ns.status, 200); assert.equal(ns.queries, 0); assert.deepEqual(ns.series, []); assert.equal(ns.clicks.links, 0); assert.equal(ns.bot_id, null);
-  const nr = await get("/v1/bots/me/_none/requests", s3); assert.equal(nr.status, 200); assert.deepEqual(nr.requests, []); assert.equal(nr.next_cursor, null);
-  assert.equal((await get("/v1/bots/me/nobot/stats", s3)).status, 404, "named bots still 404 when not yours");
-  const meJ = JSON.stringify(await get("/v1/bots/me", tok)) + JSON.stringify(await get("/v1/bots/me/portal-bot/stats", tok)) + JSON.stringify(await get("/v1/bots/me/portal-bot/requests", tok));
+  assert.equal((await post("/v1/agents/me/wallets", { siwe_message: ln2.message, signature: ln2.signature }, s3)).error, "wallet_linked_elsewhere");
+  assert.deepEqual((await get("/v1/agents/me", s3)).agents, []);
+  const ns = await get("/v1/agents/me/_none/stats?range=7d", s3); assert.equal(ns.status, 200); assert.equal(ns.queries, 0); assert.deepEqual(ns.series, []); assert.equal(ns.clicks.links, 0); assert.equal(ns.agent_id, null);
+  const nr = await get("/v1/agents/me/_none/requests", s3); assert.equal(nr.status, 200); assert.deepEqual(nr.requests, []); assert.equal(nr.next_cursor, null);
+  assert.equal((await get("/v1/agents/me/noagent/stats", s3)).status, 404, "named agents still 404 when not yours");
+  const meJ = JSON.stringify(await get("/v1/agents/me", tok)) + JSON.stringify(await get("/v1/agents/me/portal-agent/stats", tok)) + JSON.stringify(await get("/v1/agents/me/portal-agent/requests", tok));
   assert.ok(!/taster/.test(meJ), "no free-taster fields");
-  const e = await get("/v1/bots/me/earnings", tok); assert.equal(e.wallets.length, 2);
-  assert.equal((await get("/v1/bots/me/earnings")).status, 401, "unsigned, no session: still 401");
+  const e = await get("/v1/agents/me/earnings", tok); assert.equal(e.wallets.length, 2);
+  assert.equal((await get("/v1/agents/me/earnings")).status, 401, "unsigned, no session: still 401");
   // appeal
-  assert.equal((await post("/v1/bots/portal-bot/appeal", { message: "please review my bot" }, tok)).error, "not_banned");
-  assert.equal((await admin("/api/admin/bans", { kind: "bot", value: "portal-bot", reason: "test ban" })).status < 300, true);
-  assert.equal((await get("/v1/bots/me", tok)).bots.find((b: any) => b.bot_id === "portal-bot").ban.status, "banned");
-  assert.equal((await get("/v1/bots/me/portal-bot/stats", tok)).earnings.frozen, true);
-  assert.equal((await post("/v1/bots/portal-bot/appeal", { message: "please review my bot" }, tok)).status, 201);
-  assert.equal((await post("/v1/bots/portal-bot/appeal", { message: "please review my bot" }, tok)).error, "appeal_open");
-  assert.equal((await post("/v1/bots/portal-bot/appeal", { message: "please review my bot" }, s3)).status, 404);
+  assert.equal((await post("/v1/agents/portal-agent/appeal", { message: "please review my agent" }, tok)).error, "not_banned");
+  assert.equal((await admin("/api/admin/bans", { kind: "agent", value: "portal-agent", reason: "test ban" })).status < 300, true);
+  assert.equal((await get("/v1/agents/me", tok)).agents.find((b: any) => b.agent_id === "portal-agent").ban.status, "banned");
+  assert.equal((await get("/v1/agents/me/portal-agent/stats", tok)).earnings.frozen, true);
+  assert.equal((await post("/v1/agents/portal-agent/appeal", { message: "please review my agent" }, tok)).status, 201);
+  assert.equal((await post("/v1/agents/portal-agent/appeal", { message: "please review my agent" }, tok)).error, "appeal_open");
+  assert.equal((await post("/v1/agents/portal-agent/appeal", { message: "please review my agent" }, s3)).status, 404);
 });
 
 test("suggestion URL validation", () => {
@@ -220,8 +220,8 @@ test("suggestions: submit / duplicate / rate limit / mine / admin accept -> craw
   const pb = await admin(`/api/suggestions/${anon.id}/publish`, {}); assert.equal(pb.suggestion.state, "indexed");
   delete process.env.CRAWL_PUBLISH_MIN_QUALITY; _setResolver(null);
   assert.equal((await admin(`/api/suggestions/${rl.id}/reject`, {})).status, 400, "reason required");
-  assert.equal((await admin(`/api/suggestions/${rl.id}/reject`, { reason: "not a bot service" })).suggestion.state, "rejected");
-  assert.equal((await get(`/v1/suggestions/${rl.id}`)).reason, "not a bot service");
+  assert.equal((await admin(`/api/suggestions/${rl.id}/reject`, { reason: "not an agent service" })).suggestion.state, "rejected");
+  assert.equal((await get(`/v1/suggestions/${rl.id}`)).reason, "not an agent service");
   const list = await admin("/api/suggestions?state=indexed"); assert.equal(list.suggestions.length, 2);
   // every request made so far still replays MATCH after new listings were published
   for (const { request_id } of (await pool.query("SELECT request_id FROM requests")).rows) assert.equal((await get(`/v1/requests/${request_id}/replay`)).match, true);
@@ -263,7 +263,7 @@ test("SIWE nonces are independent 128-bit CSPRNG values (regression: viem genera
 
 test("error shape: {error: code, message} everywhere", async () => {
   const a = await get("/v1/advertisers/me"); assert.equal(a.status, 401); assert.equal(a.error, "advertiser_auth_required"); assert.match(a.message, /API key.*linked to an advertiser/);
-  const e = await get("/v1/bots/me/earnings"); assert.equal(e.error, "wallet_required"); assert.ok(e.message);
+  const e = await get("/v1/agents/me/earnings"); assert.equal(e.error, "wallet_required"); assert.ok(e.message);
   const n = await get("/v1/requests/req_nope"); assert.equal(n.status, 404); assert.equal(n.error, "not_found"); assert.ok(n.message);
   const r = await get("/v1/nope"); assert.equal(r.status, 404); assert.equal(r.error, "not_found");
   const s = await get("/v1/auth/session"); assert.equal(s.error, "no_session"); assert.ok(s.message);

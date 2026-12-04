@@ -6,13 +6,13 @@
       {
         "name": "botiny_search",
         "title": "Search Botiny",
-        "description": "Ranked bot-service recommendations (x402 APIs, MCP servers, agents). Debits one query from your prepaid credit balance; results labelled Sponsored are paid placements. Returns request_id + response_hash (verifiable via GET /v1/requests/{id}/replay).",
+        "description": "Ranked agent-service recommendations (x402 APIs, MCP servers, agents). Debits one query from your prepaid credit balance; results labelled Sponsored are paid placements. Returns request_id + response_hash (verifiable via GET /v1/requests/{id}/replay).",
         "inputSchema": {
           "type": "object",
           "properties": {
             "query": {
               "type": "string",
-              "description": "what the bot needs"
+              "description": "what the agent needs"
             },
             "k": {
               "type": "integer",

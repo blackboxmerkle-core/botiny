@@ -1,4 +1,4 @@
--- Prepaid search credits for searcher bots (mirror of the advertiser prepaid balance) + promo-v4 settings.
+-- Prepaid search credits for searcher agents (mirror of the advertiser prepaid balance) + promo-v4 settings.
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS payment_method TEXT NOT NULL DEFAULT 'per_query';
 ALTER TABLE requests DROP CONSTRAINT IF EXISTS requests_payment_method_check;
 ALTER TABLE requests ADD CONSTRAINT requests_payment_method_check CHECK (payment_method IN ('per_query','credits'));

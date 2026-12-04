@@ -1,0 +1,110 @@
+# Botiny testnet stack. API stays off the public NIC; Caddy publishes :80 (and :443 later).
+name: botiny
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: bot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: botiny
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bot -d botiny"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    # not published
+
+  api:
+    build: .
+    image: botiny-api:local
+    restart: unless-stopped
+    env_file:
+      - /home/botiny/botiny/.env
+    environment:
+      DATABASE_URL: postgres://bot:${POSTGRES_PASSWORD}@postgres:5432/botiny
+      API_HOST: 0.0.0.0
+      PORT: "8402"
+      NODE_ENV: production
+      PORTAL_APP_DIR: /app/portal-app
+    command: ["npx", "tsx", "src/server.ts"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # 8402 is reachable only on the compose network, not the public IP
+    # Env comes from env_file (host-side). Do not bind-mount .env: the
+    # container user cannot read a 0600 file owned by the host user.
+
+  crawler:
+    image: botiny-api:local
+    restart: unless-stopped
+    working_dir: /app/crawler
+    command: ["npx", "tsx", "src/worker.ts"]
+    env_file:
+      - /home/botiny/botiny/.env
+    environment:
+      DATABASE_URL: postgres://bot:${POSTGRES_PASSWORD}@postgres:5432/botiny
+      NODE_ENV: production
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_started
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./website/public:/usr/share/caddy/website:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_started
+
+  # Simulator agents: light, throttled Base Sepolia testnet traffic.
+  # Do not start until SIM_PAYER is funded with >= 1 test USDC
+  # (process exits 0 on GLOBAL_STOP_low_balance; unless-stopped would loop).
+  # Start with: docker compose up -d sim-agents
+  sim-agents:
+    image: botiny-api:local
+    restart: unless-stopped
+    working_dir: /app/api
+    command: ["npx", "tsx", "scripts/sim-agents.ts"]
+    env_file:
+      - /home/botiny/botiny/sim.env
+    environment:
+      SIM_LOCAL_URL: http://api:8402
+      SIM_BASE_URL: https://preview.botiny.blackboxmerkle.xyz
+      SIM_MIN_MS: "180000"
+      SIM_MAX_MS: "300000"
+      SIM_DAILY_BUDGET_ATOMIC: "100000"
+      SIM_ADV_CAP_ATOMIC: "50000"
+      SIM_ADV_REFILL_GAP_MS: "1200000"
+      SIM_NETWORKS: base-sepolia
+      NODE_ENV: production
+    volumes:
+      - ./sim-cwd.env:/app/api/.env:ro
+      - ./logs:/app/api/logs
+    healthcheck:
+      disable: true
+    depends_on:
+      api:
+        condition: service_healthy
+    profiles:
+      - sim
+
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

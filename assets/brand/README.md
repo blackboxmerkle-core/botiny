@@ -28,4 +28,4 @@ Copied from the brand kit on 23 November 2026. SVGs are the source; PNGs are ras
 
 Typography: **Space Grotesk** 700 for the wordmark and headings, **Inter** for body, **JetBrains Mono** for code and 402 snippets.
 
-The earlier Concept A “Sprout Bot” (ink `#0E1412`, sprout `#2BD67B`, paper `#F4F1E8`) is a previous exploration and is not used in this repo.
+The earlier Concept A “Sprout Agent” (ink `#0E1412`, sprout `#2BD67B`, paper `#F4F1E8`) is a previous exploration and is not used in this repo.

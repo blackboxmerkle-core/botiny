@@ -1,5 +1,5 @@
 import { tosHashOf, DEFAULT_TOS } from "../src/tos";
-const TOSH = tosHashOf(DEFAULT_TOS.bot), TOSA = tosHashOf(DEFAULT_TOS.advertiser);
+const TOSH = tosHashOf(DEFAULT_TOS.agent), TOSA = tosHashOf(DEFAULT_TOS.advertiser);
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
@@ -88,10 +88,10 @@ test("admin ToS editor: new version per save, served at /v1/terms, DRAFT enforce
   assert.equal(r.version, t0.advertiser.current.version + 1);
   const page = await fetch(base + "/v1/terms/advertiser/" + r.version);
   assert.equal(await page.text(), body); assert.equal(page.headers.get("x-tos-sha256"), r.sha256);
-  assert.equal((await fetch(base + "/dashboard/api/admin/tos", { method: "POST", headers: H2, body: JSON.stringify({ kind: "bot", body: "no marker ".repeat(10) }) })).status, 400);
+  assert.equal((await fetch(base + "/dashboard/api/admin/tos", { method: "POST", headers: H2, body: JSON.stringify({ kind: "agent", body: "no marker ".repeat(10) }) })).status, 400);
   assert.equal((await fetch(base + "/dashboard/api/admin/tos", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status, 401);
   const terms = await (await fetch(base + "/v1/terms")).json();
-  assert.equal(terms.advertiser.sha256, r.sha256); assert.match(terms.bot.url, /\/v1\/terms\/1$/);
+  assert.equal(terms.advertiser.sha256, r.sha256); assert.match(terms.agent.url, /\/v1\/terms\/1$/);
   const un = await (await fetch(base + "/v1/recommend", { method: "POST", headers: { "content-type": "application/json" }, body: "{\"query\":\"t\"}" })).json();
-  assert.equal(un.tos.sha256, terms.bot.sha256); assert.ok(un.accepts.length >= 6 && un.accepts.every((a: any) => a.extra.tos.sha256 === terms.bot.sha256));
+  assert.equal(un.tos.sha256, terms.agent.sha256); assert.ok(un.accepts.length >= 6 && un.accepts.every((a: any) => a.extra.tos.sha256 === terms.agent.sha256));
 });
