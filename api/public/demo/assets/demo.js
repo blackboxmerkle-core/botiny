@@ -56,7 +56,7 @@
   }
   function wallets() {
     const w = (label, a) => a ? `<div class="row"><span>${label}</span><a class="mono" href="${explorer}/address/${a}" target="_blank" rel="noopener">${short(a)} ↗</a></div>` : "";
-    $("#wallets").innerHTML = w(`App provider · ${esc(cfg.provider.name)}`, cfg.provider.wallet) + w("Agent payer (pays queries)", cfg.payer) + `<div class="row"><span>Agent id</span><span class="mono">${esc(cfg.provider.agent_id)}</span></div>`;
+    $("#wallets").innerHTML = w(`${esc(cfg.provider.name)}: pays queries, earns clicks`, cfg.provider.wallet) + `<div class="row"><span>Agent id</span><span class="mono">${esc(cfg.provider.agent_id)}</span></div>`;
   }
   async function init() {
     const r = await api("/demo/api/config"); cfg = r.j; explorer = cfg.explorer || explorer;

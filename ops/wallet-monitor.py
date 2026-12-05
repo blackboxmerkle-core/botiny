@@ -63,9 +63,9 @@ WALLETS = (
         "threshold": "ETH low below 0.002, empty at 0; USDC low below 2, empty below 1 (agents stop)",
     },
     {
-        # /demo chat app: pays the agent's x402 queries (EIP-3009, so it needs no ETH)
-        "name": "demo-payer",
-        "address": "0xEA598251CbFEA9f24Bd3B5Dae7994Cbe2F8C042A",
+        # /demo chat app: the dummy provider's wallet pays the agent's x402 queries (EIP-3009, so it needs no ETH) and earns click incentives
+        "name": "demo-provider",
+        "address": "0x2Af5582FD2232241B4C7f3BB0d8Cc5a50055942E",
         "watch_eth": False,
         "watch_usdc": True,
         "usdc_low": "0.5",

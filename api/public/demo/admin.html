@@ -67,8 +67,8 @@ svg text{font:10px "JetBrains Mono";fill:#6B7280}.legend{display:flex;gap:12px;f
   }
   async function wallets() {
     const r = await fetch("/demo/admin/api/wallets", { headers: H }); if (!r.ok) return; const w = await r.json();
-    const row = x => { if (!x?.address) return ""; const low = x.role !== "app provider" && x.usdc < w.low_usdc_warn; return `<tr><td>${esc(x.role)}</td><td class="m"><a href="https://sepolia.basescan.org/address/${x.address}" target="_blank" rel="noopener">${x.address.slice(0, 8)}…${x.address.slice(-6)}</a></td><td class="m ${low ? "warn" : ""}">${x.error ? "rpc error" : x.usdc.toFixed(4) + " USDC" + (low ? " · low" : "")}</td><td class="m">${x.error ? "" : x.eth.toFixed(5) + " ETH"}</td></tr>`; };
-    $("#wallets").innerHTML = "<tr><th>Wallet</th><th>Address</th><th>USDC</th><th>ETH</th></tr>" + row(w.payer) + row(w.provider) + row(w.advertiser_funder)
+    const row = x => { if (!x?.address) return ""; const low = !x.role.startsWith("legacy") && x.usdc < w.low_usdc_warn; return `<tr><td>${esc(x.role)}</td><td class="m"><a href="https://sepolia.basescan.org/address/${x.address}" target="_blank" rel="noopener">${x.address.slice(0, 8)}…${x.address.slice(-6)}</a></td><td class="m ${low ? "warn" : ""}">${x.error ? "rpc error" : x.usdc.toFixed(4) + " USDC" + (low ? " · low" : "")}</td><td class="m">${x.error ? "" : x.eth.toFixed(5) + " ETH"}</td></tr>`; };
+    $("#wallets").innerHTML = "<tr><th>Wallet</th><th>Address</th><th>USDC</th><th>ETH</th></tr>" + row(w.provider) + row(w.advertiser_funder) + row(w.legacy_payer)
       + `<tr><td>Advertiser prepaid (${esc(w.advertiser_id)})</td><td class="m">Botiny balance</td><td class="m ${w.advertiser_prepaid_usdc < 0.002 ? "warn" : ""}">${w.advertiser_prepaid_usdc.toFixed(4)} USDC</td><td></td></tr>`;
   }
   async function save(patch) {

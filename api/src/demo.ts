@@ -74,6 +74,8 @@ async function payer() {
   if (process.env.PAYER_PRIVATE_KEY && raw.replace(/^0x/, "") === process.env.PAYER_PRIVATE_KEY.replace(/^0x/, "")) throw new Error("demo payer must not be the sim payer");
   const { privateKeyToAccount } = await import("viem/accounts");
   payerAcct = privateKeyToAccount((raw.startsWith("0x") ? raw : "0x" + raw) as `0x${string}`);
+  // The provider's own wallet pays the queries, so the click incentives (bound to the paying wallet) are earned by it too.
+  if (providerAddr() && payerAcct.address.toLowerCase() !== providerAddr()) throw new Error("demo payer key must belong to DEMO_PROVIDER_ADDRESS");
   return payerAcct;
 }
 export const PROVIDER = { name: "Botiny Demo Chat Co.", agent_id: "demo-chat" };
@@ -93,9 +95,9 @@ async function walletBalances() {
       return { role, address, usdc: Number(usdc) / 1e6, eth: Number(eth) / 1e18 };
     } catch (e: any) { return { role, address, error: String(e?.shortMessage ?? e?.message ?? e).slice(0, 120) }; }
   };
-  const p = await payer();
   const adv = (await q(`SELECT COALESCE(SUM(delta_atomic),0)::bigint b FROM balance_ledger WHERE advertiser_id=$1`, [advertiserId()]))[0];
-  const v = { payer: await one("demo agent payer", p?.address?.toLowerCase() ?? null), provider: await one("app provider", providerAddr()),
+  const legacy = (process.env.DEMO_LEGACY_PAYER_ADDRESS ?? "").toLowerCase() || null;
+  const v = { provider: await one("app provider (pays queries, earns clicks)", providerAddr()), legacy_payer: await one("legacy payer (retired)", legacy),
     advertiser_funder: await one("advertiser funding wallet", simAddr()), advertiser_prepaid_usdc: Number(adv?.b ?? 0) / 1e6, advertiser_id: advertiserId() };
   balCache = { at: Date.now(), v };
   return v;
@@ -172,9 +174,9 @@ export function demoRouter() {
 
   r.get("/demo/api/config", async (_q, res, next) => {
     try {
-      const { s } = await demoSettings(); const p = await payer();
+      const { s } = await demoSettings();
       res.json({ paused: s.paused, models: Object.entries(MODELS).map(([id, m]) => ({ id, label: m.label, note: m.note, enabled: s.models[id] !== false })),
-        provider: { name: PROVIDER.name, agent_id: PROVIDER.agent_id, wallet: providerAddr() }, payer: p?.address?.toLowerCase() ?? null, advertiser_id: advertiserId(),
+        provider: { name: PROVIDER.name, agent_id: PROVIDER.agent_id, wallet: providerAddr() }, advertiser_id: advertiserId(),
         limits: { session_message_cap: s.session_message_cap, session_payment_cap: s.session_payment_cap }, explorer: "https://sepolia.basescan.org" });
     } catch (e) { next(e); }
   });

@@ -106,17 +106,18 @@ async function loop(agent: string, initialDelay: number) {
 // ---------------- Simulated advertisers: prepay via x402 (small, capped) and bid ----------------
 const ADV_FILE = "logs/sim-advertisers.json";                 // holds advertiser API keys -> gitignored logs/
 const ADV_CAP_TOTAL = BigInt(process.env.SIM_ADV_CAP_ATOMIC ?? "50000");   // max 0.05 USDC top-ups per advertiser (lifetime)
+const capFor = (id: string) => ADVS[id]?.cap_total_atomic ?? ADV_CAP_TOTAL;   // per-advertiser lifetime top-up cap
 const ADV_TOPUP = 5000n;                                        // 0.005 USDC per top-up
 const ADV_REFILL_GAP_MS = Number(process.env.SIM_ADV_REFILL_GAP_MS ?? 20 * 60_000); // leave depletion visible before refilling
 const ADVS: Record<string, { name: string; listings: { name: string; description: string; kind: string; address: string }[]; bid: [number, number];
-  incentive?: { show_atomic: number; click_atomic: number; budget_atomic: number } }> = {
+  incentive?: { show_atomic: number; click_atomic: number; budget_atomic: number }; cap_total_atomic?: bigint }> = {
   "adv:sim-scout": { name: "Scout Data (simulated)", bid: [200, 1200], listings: [
     { name: "Scout x402 data search", kind: "x402", address: "https://scout.sim.example/v1/search", description: "Pay-per-call x402 search API over public datasets, knowledge graph data and agent service catalogues; JSON output; USDC on Base." } ] },
   "adv:sim-forge": { name: "Forge Dev Tools (simulated)", bid: [200, 1200], listings: [
     { name: "Forge MCP dev toolkit", kind: "mcp", address: "https://forge.sim.example/mcp", description: "Remote MCP server for coding agents: browser automation, GitHub issues and pull requests, git diff, local files." },
     { name: "Forge MCP docs search", kind: "mcp", address: "https://forge.sim.example/docs/mcp", description: "MCP server to search developer documentation and errors for coding agents." } ] },
   // Advertiser for the /demo chat app: bids for sponsored slots and offers click incentives to the agent that shows its results.
-  "adv:demo-showcase": { name: "Showcase Agent Tools (demo advertiser)", bid: [400, 1500], incentive: { show_atomic: 50, click_atomic: 300, budget_atomic: 20_000 }, listings: [
+  "adv:demo-showcase": { name: "Showcase Agent Tools (demo advertiser)", bid: [400, 1500], cap_total_atomic: 500_000n, incentive: { show_atomic: 50, click_atomic: 300, budget_atomic: 20_000 }, listings: [
     { name: "Showcase browser agent MCP", kind: "mcp", address: "https://showcase.sim.example/browser-mcp", description: "Remote MCP server that lets coding and research agents automate a browser: open pages, fill forms, click, take screenshots and extract web pages as markdown." },
     { name: "Showcase x402 tools API", kind: "x402", address: "https://showcase.sim.example/v1/tools", description: "Pay-per-call x402 API for agents: search tools, APIs and MCP servers, GitHub issues and pull requests, docs lookup; USDC on Base, JSON output, no API key." } ] },
 };
@@ -153,7 +154,7 @@ async function advStep(id: string) {
   }
   const bal = BigInt(me.balance), topped = BigInt(me.topups_onchain);
   const st = loadAdv(); const since = Date.now() - (st[id].last_topup ?? 0);
-  if (bal < 2000n && topped + ADV_TOPUP <= ADV_CAP_TOTAL && since > ADV_REFILL_GAP_MS) {
+  if (bal < 2000n && topped + ADV_TOPUP <= capFor(id) && since > ADV_REFILL_GAP_MS) {
     const payer = await payerBalance();
     if (payer < MIN_PAYER_BALANCE) { log(id, "GLOBAL_STOP_low_balance", {}); stopping = true; return; }
     const r = await payFetch(`${baseUrl()}/v1/advertisers/me/topup?amount_atomic=${ADV_TOPUP}`, "/v1/advertisers/me/topup", { advertiser_id: id, amount_atomic: Number(ADV_TOPUP) }, undefined, { ...B, "X-Agent-Id": id });
@@ -164,7 +165,7 @@ async function advStep(id: string) {
   } else log(id, "advertiser_tick", { balance_atomic: bal.toString(), topped_onchain_atomic: topped.toString(), spend_atomic: me.spend, sponsored_impressions: Number(me.sponsored_impressions) });
 }
 async function advLoop(id: string, initialDelay: number) {
-  log(id, "start", { cap_total_atomic: ADV_CAP_TOTAL.toString(), topup_atomic: ADV_TOPUP.toString() });
+  log(id, "start", { cap_total_atomic: capFor(id).toString(), topup_atomic: ADV_TOPUP.toString() });
   await sleep(initialDelay);
   while (!stopping) {
     try { await advStep(id); } catch (e: any) { log(id, "error", { error: String(e?.shortMessage ?? e?.message ?? e).slice(0, 300) }); }
