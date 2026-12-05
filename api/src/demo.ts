@@ -333,13 +333,13 @@ export function demoRouter() {
       }
       try { call = await botinyRecommend(query, sid); }
       catch (e: any) { call = { status: 0, paid: false, error: String(e?.message ?? e).slice(0, 200), results: [] }; }
-      const rel = relevant(query, call.results as any[]);   // relevance gate: ads first, then organic, off-topic hidden
+      const rel = relevant(query, call.results as any[]);   // relevance gate: ads first, then organic
       await event({ kind: "botiny_call", session_id: sid, ip_hash: ipH, model, request_id: call.request_id, amount_atomic: call.paid ? call.amount_atomic : 0,
         detail: { query, category, intent_source: source, paid: call.paid, status: call.status, tx: call.tx, error: call.error, results: call.results.length,
-          sponsored: rel.shown.filter((x: any) => x.sponsored).length, sponsored_served: call.results.filter((x: any) => x.sponsored).length, hidden: rel.hidden } });
+          sponsored: rel.shown.filter((x: any) => x.sponsored).length, sponsored_served: call.results.filter((x: any) => x.sponsored).length, filtered: rel.hidden } });
       if (call.paid) await q(`UPDATE demo_sessions SET payments=payments+1 WHERE session_id=$1`, [sid]);
       const results = rel.shown.map(({ score_ppm, ...r }: any) => r);
-      send({ type: "result", reply, botiny: { query, category, hidden: rel.hidden, intent_source: source, request_id: call.request_id, paid: call.paid, amount_atomic: call.amount_atomic, tx: call.tx, results,
+      send({ type: "result", reply, botiny: { query, category, intent_source: source, request_id: call.request_id, paid: call.paid, amount_atomic: call.amount_atomic, tx: call.tx, results,
         error: call.status === 200 ? null : call.error } });
       res.end();
     } catch (e: any) {
@@ -372,7 +372,7 @@ export function demoRouter() {
 
 export async function sessionConsole(sid: string) {
   if (!/^ds_[0-9a-f-]{36}$/.test(sid)) return { calls: [], totals: { paid_atomic: 0, earned_atomic: 0, advertiser_spend_atomic: 0 } };
-  const calls = await q(`SELECT e.at, e.model, e.request_id, e.amount_atomic, e.detail->>'query' AS query, e.detail->>'intent_source' AS intent_source, e.detail->>'category' AS category, COALESCE((e.detail->>'hidden')::int,0) AS hidden, COALESCE((e.detail->>'skipped')::boolean,false) AS skipped, e.detail->>'reason' AS skip_reason, (e.detail->>'paid')::boolean AS paid,
+  const calls = await q(`SELECT e.at, e.model, e.request_id, e.amount_atomic, e.detail->>'query' AS query, e.detail->>'intent_source' AS intent_source, e.detail->>'category' AS category, COALESCE((e.detail->>'skipped')::boolean,false) AS skipped, e.detail->>'reason' AS skip_reason, (e.detail->>'paid')::boolean AS paid,
       r.payment_status, r.settle_tx, r.payment_amount_atomic::bigint AS price_atomic,
       (SELECT COALESCE(-SUM(b.delta_atomic),0) FROM balance_ledger b WHERE b.request_id=e.request_id AND b.kind IN ('impression_debit','incentive_escrow','impression_refund','incentive_escrow_void'))::bigint AS advertiser_spend_atomic,
       (SELECT COUNT(*) FROM impressions i WHERE i.request_id=e.request_id AND i.sponsored)::int AS sponsored,

@@ -126,7 +126,7 @@ test("topic-aware intent: the category hint prefixes the query; the user's messa
   assert.equal(con.calls[0].category, "travel");
 });
 
-test("relevance gate: off-topic results (score collisions without shared topic words) are hidden; max 1 ad + 3 organic", async () => {
+test("relevance gate: weak or unrelated results are dropped; max 1 ad + 3 organic", async () => {
   const { relevant, guessCategory, keywordQuery } = await import("../src/demo");
   const R = (name: string, description: string, sponsored: boolean, score_ppm: number) => ({ name, description, sponsored, score_ppm });
   const out = relevant("travel Lisbon holiday hotels", [
@@ -161,6 +161,9 @@ test("demo HTML is no-cache with versioned assets and a build footer; landing pa
   const js = await (await realFetch(base + `/demo/assets/demo.js?v=${v.commit}`)).text();
   assert.match(js, /aria-label="No matching results on Botiny"/);
   assert.doesNotMatch(js, /No close matches on Botiny/);
+  assert.doesNotMatch(js, /off-topic/i); assert.doesNotMatch(js, /results hidden/i);
+  assert.doesNotMatch(t, /off-topic/i);
+
   const css = await (await realFetch(base + `/demo/assets/demo.css?v=${v.commit}`)).text();
   assert.match(css, /hr\.nomatch/); assert.match(css, /#86efac/); assert.match(css, /#15803d/); assert.match(css, /#e5e7eb/); assert.match(css, /#9ca3af/);
   assert.match(css, /bottom:\s*6px/); assert.match(css, /:focus-visible/); assert.doesNotMatch(css, /\.clicked|#4ade80/);
