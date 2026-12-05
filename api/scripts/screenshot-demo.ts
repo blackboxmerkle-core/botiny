@@ -11,12 +11,15 @@ const base = (process.env.DEMO_URL ?? "https://preview.botiny.blackboxmerkle.xyz
   await p.click(`#models button[data-id="${process.env.MODEL ?? "gemini-3.5-flash-lite"}"]`);
   await p.fill("#t", process.env.MSG ?? "I need a pay-per-call API my agent can use to find tools and MCP servers. Any suggestions?");
   await p.click("#send");
-  await p.waitForSelector(".tool .cards", { timeout: 120_000 });
-  const card = p.locator(".tool .card").first();
-  const [tab] = await Promise.all([ctx.waitForEvent("page", { timeout: 20_000 }).catch(() => null), card.click()]);
-  if (tab) { await tab.waitForLoadState("domcontentloaded", { timeout: 20_000 }).catch(() => {}); console.log("clicked ->", tab.url().slice(0, 80)); await tab.close(); }
-  await p.waitForTimeout(9000);
-  await p.screenshot({ path: `${out}/demo-chat.png`, fullPage: false });
+  const noMatch = process.env.NO_MATCH === "1";
+  await p.waitForSelector(noMatch ? "hr.nomatch" : ".tool .cards", { timeout: 120_000 });
+  if (!noMatch) {
+    const card = p.locator(".tool .card").first();
+    const [tab] = await Promise.all([ctx.waitForEvent("page", { timeout: 20_000 }).catch(() => null), card.click()]);
+    if (tab) { await tab.waitForLoadState("domcontentloaded", { timeout: 20_000 }).catch(() => {}); console.log("clicked ->", tab.url().slice(0, 80)); await tab.close(); }
+  }
+  await p.waitForTimeout(noMatch ? 4000 : 9000);
+  await p.screenshot({ path: `${out}/${process.env.OUT_FILE ?? "demo-chat.png"}`, fullPage: false });
   console.log("console", await p.locator(".kpis").innerText());
   if (process.env.DASHBOARD_PASSWORD) {
     const a = await b.newContext({ viewport: { width: 1440, height: 1300 }, httpCredentials: { username: process.env.DASHBOARD_USER || "admin", password: process.env.DASHBOARD_PASSWORD } });

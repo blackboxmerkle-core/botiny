@@ -158,4 +158,8 @@ test("demo HTML is no-cache with versioned assets and a build footer; landing pa
   assert.match((await realFetch(base + "/demo/assets/demo.js")).headers.get("cache-control") ?? "", /no-cache/);
   const l = await realFetch(base + "/demo/landing/travel-city-breaks"); assert.equal(l.status, 200); assert.match(await l.text(), /Demo listing · not a real company/);
   assert.equal((await realFetch(base + "/demo/landing/nope")).status, 404);
+  const js = await (await realFetch(base + `/demo/assets/demo.js?v=${v.commit}`)).text();
+  assert.match(js, /aria-label="No matching results on Botiny"/);
+  assert.doesNotMatch(js, /No close matches on Botiny/);
+
 });
