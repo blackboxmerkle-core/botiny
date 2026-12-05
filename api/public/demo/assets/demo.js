@@ -1,6 +1,8 @@
 (() => {
   const $ = s => document.querySelector(s), esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const usdc = a => (Number(a || 0) / 1e6).toLocaleString("en-GB", { maximumFractionDigits: 6 }) + " USDC";
+  // minimal, safe markdown for model replies: escape first, then **bold**, `code` and list bullets
+  const md = t => esc(t).replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/^\s*[*-]\s+/gm, "• ").replace(/^\s*(\d+)\.\s+/gm, "$1. ");
   const short = h => h ? h.slice(0, 8) + "…" + h.slice(-6) : "";
   const vid = localStorage.botinyDemoVisitor || (localStorage.botinyDemoVisitor = crypto.randomUUID());
   let cfg = null, model = localStorage.botinyDemoModel || null, session = sessionStorage.botinyDemoSession || null, hist = [], busy = false, explorer = "https://sepolia.basescan.org";
@@ -30,7 +32,7 @@
       const r = await api("/demo/api/chat", { method: "POST", body: JSON.stringify({ session_id: session, model, message: text, history: hist }) });
       if (r.status === 400 && r.j.error === "no_session") { session = null; sessionStorage.removeItem("botinyDemoSession"); wait.remove(); note(r.j.message); return; }
       if (!r.ok) { wait.remove(); note(r.j.message || "Something went wrong. Please try again."); return; }
-      wait.innerHTML = `<span class="who">${esc(cfg.models.find(m => m.id === model)?.label)}</span>${esc(r.j.reply)}${toolHtml(r.j.botiny)}`;
+      wait.innerHTML = `<span class="who">${esc(cfg.models.find(m => m.id === model)?.label)}</span>${md(r.j.reply)}${toolHtml(r.j.botiny)}`;
       hist.push({ role: "user", text }, { role: "model", text: r.j.reply }); hist = hist.slice(-12);
       refresh();
     } catch { wait.remove(); note("Network error. Please try again."); }

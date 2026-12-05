@@ -80,3 +80,12 @@ To point a second hostname (for example botiny.si) at this server later
 ## Secrets
 
 Server env: `/home/botiny/botiny/.env` (mode 0600). A copy of the generated and reused server secrets is on the operator box at `/workspace/botiny/deploy/botiny-server-secrets.env` (0600; a symlink remains at `/workspace/botiny-server-secrets.env`). The payer key is not on the server.
+
+## Demo chat app (/demo) and its dashboard (/demo/admin)
+
+- Served by the api container (routes in `api/src/demo.ts`, pages in `api/public/demo/`); Caddy routes `/demo` and `/demo/*` to the api.
+- Server-only env: `~/botiny/demo.env` (0600, loaded by the api service) holds `GEMINI_API_KEY`, the demo agent payer key and the provider address.
+  The dummy provider's own key is in `~/botiny/demo-provider.env` (0600, not loaded by any container). Never commit either file.
+- `/demo/admin` uses the operator dashboard login (`DASHBOARD_USER` / `DASHBOARD_PASSWORD` from `.env`).
+- The demo advertiser `adv:demo-showcase` is run by the sim-agents service (bids, click incentives, small capped top-ups).
+- The wallet monitor watches the demo payer (low below 0.5 USDC). To refill it, send test USDC from the sim wallet.
