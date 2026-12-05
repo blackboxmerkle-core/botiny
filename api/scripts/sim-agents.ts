@@ -4,7 +4,7 @@ import { createWalletClient, createPublicClient, http, publicActions, erc20Abi }
 import { privateKeyToAccount } from "viem/accounts";
 import { baseSepolia } from "viem/chains";
 import { paidFetch } from "../src/payclient";
-import { DEMO_ADVERTISERS } from "../src/demo-catalog";
+import { REAL_LISTINGS, DEMO_CAMPAIGN } from "../src/demo-real-catalog";
 const decodeXPaymentResponse = (h: string) => JSON.parse(Buffer.from(h, "base64").toString("utf8"));
 // Pays only on chains where the payer holds test USDC (currently Base Sepolia). ToS accepted by binding its hash into the EIP-3009 nonce.
 const PAY_NETWORKS = (process.env.SIM_NETWORKS ?? "base-sepolia").split(",");
@@ -118,16 +118,10 @@ const ADVS: Record<string, { name: string; listings: { name: string; description
     { name: "Forge MCP dev toolkit", kind: "mcp", address: "https://forge.sim.example/mcp", description: "Remote MCP server for coding agents: browser automation, GitHub issues and pull requests, git diff, local files." },
     { name: "Forge MCP docs search", kind: "mcp", address: "https://forge.sim.example/docs/mcp", description: "MCP server to search developer documentation and errors for coding agents." } ] },
   // Advertiser for the /demo chat app: bids for sponsored slots and offers click incentives to the agent that shows its results.
-  "adv:demo-showcase": { name: "Showcase Agent Tools (demo advertiser)", bid: [400, 1500], cap_total_atomic: 500_000n, incentive: { show_atomic: 50, click_atomic: 300, budget_atomic: 20_000 }, listings: [
-    { name: "Showcase browser agent MCP", kind: "mcp", address: "https://showcase.sim.example/browser-mcp", description: "Remote MCP server that lets coding and research agents automate a browser: open pages, fill forms, click, take screenshots and extract web pages as markdown." },
-    { name: "Showcase x402 tools API", kind: "x402", address: "https://showcase.sim.example/v1/tools", description: "Pay-per-call x402 API for agents: search tools, APIs and MCP servers, GitHub issues and pull requests, docs lookup; USDC on Base, JSON output, no API key." },
-    { name: "Showcase developer workflow MCP", kind: "mcp", address: "https://showcase.sim.example/dev-mcp", description: "MCP server for coding agents: read GitHub issues, open and review pull requests, run CI checks, inspect git diffs and commits, search repositories and documentation." },
-    { name: "Showcase agent payments toolkit", kind: "x402", address: "https://showcase.sim.example/payments", description: "Toolkit for agent developers to accept and make x402 USDC micropayments: facilitator, wallet signing, paywall middleware for express servers, testnet faucet, settlement receipts on Base." },
-    { name: "Showcase web data API for agents", kind: "x402", address: "https://showcase.sim.example/v1/web", description: "Pay-per-call web search, page fetch to markdown, news, weather and public dataset lookup for research agents; JSON output, USDC on Base, no API key." } ] },
-  // Fictional everyday-category DEMO advertisers for the general-purpose /demo chat (src/demo-catalog.ts). Landing pages are
-  // /demo/landing/<slug> on our own preview domain and say they are demo listings. Small capped top-ups (0.03 USDC lifetime each).
-  ...Object.fromEntries(DEMO_ADVERTISERS.map(a => [a.id, { name: a.name, bid: [300, 1200] as [number, number], cap_total_atomic: 30_000n,
-    listings: a.listings.map(l => ({ name: l.name, description: l.description, kind: "service", address: `${baseUrl()}/demo/landing/${l.slug}`, tags: l.tags })) }])),
+  // Funded demo campaign for the /demo chat: bids on REAL, live sites (src/demo-real-catalog.ts) so the paid slot still makes real
+  // Base Sepolia testnet payments; the chat labels that slot "Demo ad (testnet)". The old fictional brands are deactivated (paused).
+  [DEMO_CAMPAIGN.id]: { name: DEMO_CAMPAIGN.name, bid: [400, 1500], cap_total_atomic: 500_000n, incentive: { show_atomic: 50, click_atomic: 300, budget_atomic: 20_000 },
+    listings: REAL_LISTINGS.map(l => ({ name: l.name, description: l.description, kind: l.category === "tech" ? "dev" : "site", address: l.url, tags: [...l.tags, l.category] })) },
 };
 const envVal = (k: string) => (new RegExp(`^${k}=(.*)$`, "m").exec(existsSync(".env") ? readFileSync(".env", "utf8") : "")?.[1]?.trim());
 const LOCAL = process.env.SIM_LOCAL_URL ?? "http://127.0.0.1:8402";
@@ -186,4 +180,4 @@ if (existsSync(PID)) { try { process.kill(Number(readFileSync(PID, "utf8")), 0);
 writeFileSync(PID, String(process.pid));
 const shutdown = () => { stopping = true; };
 process.on("SIGTERM", shutdown); process.on("SIGINT", shutdown);
-Promise.all([loop("research-agent", 2_000), loop("dev-agent", 20_000), advLoop("adv:sim-scout", 5_000), advLoop("adv:sim-forge", 12_000), advLoop("adv:demo-showcase", 8_000), ...DEMO_ADVERTISERS.map((a, i) => advLoop(a.id, 15_000 + i * 7_000))]).finally(() => { try { unlinkSync(PID); } catch {} process.exit(0); });
+Promise.all([loop("research-agent", 2_000), loop("dev-agent", 20_000), advLoop(DEMO_CAMPAIGN.id, 8_000)]).finally(() => { try { unlinkSync(PID); } catch {} process.exit(0); });

@@ -11,7 +11,9 @@ import { basicAuth } from "./auth";
 import { clientIp } from "./bans";
 import { paidFetch } from "./payclient";
 import { readFileSync } from "node:fs";
-import { DEMO_CATEGORIES, DEMO_ADVERTISERS, DEMO_LANDING } from "./demo-catalog";
+import { DEMO_CATEGORIES, REAL_LISTINGS } from "./demo-real-catalog";
+/** Per-reply payment line (paid amount + basescan tx) under the results: preview only. Production leaves it unset (off). */
+export const SHOW_TX_META = /^(1|true|on|yes)$/i.test(process.env.DEMO_SHOW_TX_META ?? "");
 
 /** Build commit: api/BUILD_COMMIT is written at deploy time and baked into the image; env wins if set. */
 export const BUILD_COMMIT = (process.env.BUILD_COMMIT || (() => { try { return readFileSync(path.join(__dirname, "..", "BUILD_COMMIT"), "utf8"); } catch { return "dev"; } })()).trim().slice(0, 12) || "dev";
@@ -208,7 +210,9 @@ export function keywordQuery(msg: string, answer: string) {
 /** Category guess from the demo catalogue's tag words (used by the keyword fallback and to sanity-check the model). */
 export function guessCategory(text: string): string | null {
   const w = topicWords(text); let best: [string, number] | null = null;
-  for (const a of DEMO_ADVERTISERS) { const n = a.listings.flatMap(l => l.tags).filter(t => w.has(stem(t))).length; if (n && (!best || n > best[1])) best = [a.category, n]; }
+  const byCat = new Map<string, number>();
+  for (const l of REAL_LISTINGS) byCat.set(l.category, (byCat.get(l.category) ?? 0) + l.tags.filter(t => w.has(stem(t))).length);
+  for (const [c, n] of byCat) if (n && (!best || n > best[1])) best = [c, n];
   return best?.[0] ?? null;
 }
 /** Topic-aware search intent from a second small call on the same model ({category, query}); keyword extraction when that
@@ -247,24 +251,13 @@ export function demoRouter() {
   r.use("/demo/assets", (req, res, next) => { res.set("Cache-Control", req.query.v ? "public, max-age=31536000, immutable" : "no-cache"); next(); },
     express.static(path.join(pub, "assets"), { cacheControl: false }));
   r.get("/demo/version", (_q, res) => res.set("Cache-Control", "no-store").json({ commit: BUILD_COMMIT }));
-  // Landing pages for the fictional demo advertisers: says plainly that it is a demo listing, not a real company.
-  r.get("/demo/landing/:slug", (req, res) => {
-    const l = DEMO_LANDING.get(String(req.params.slug));
-    if (!l) return res.status(404).type("text").send("Unknown demo listing");
-    const e = (t: string) => t.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" } as any)[c]);
-    res.set("Cache-Control", "public, max-age=300").type("html").send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
-<title>${e(l.name)} · demo listing</title><link rel="icon" href="/demo/assets/mark.svg"><style>body{font:16px/1.5 Inter,system-ui,sans-serif;max-width:640px;margin:48px auto;padding:0 20px;color:#14213d}.tag{display:inline-block;background:#fff4c2;border:1px solid #e8c547;border-radius:999px;padding:2px 10px;font-size:13px}a{color:#1f5fd6}</style></head><body>
-<span class="tag">Demo listing · not a real company</span><h1>${e(l.name)}</h1><p>${e(l.description)}</p>
-<p>This is a <b>fictional advertiser</b> created for the Botiny demo chat to show topic-matched sponsored results on the Base Sepolia testnet. There is nothing to buy here and no real company behind it.</p>
-<p>Advertiser: ${e(l.advertiser)} · category: ${e(l.category)}</p><p><a href="/demo/">← Back to the Botiny demo chat</a></p></body></html>`);
-  });
 
   r.get("/demo/api/config", async (_q, res, next) => {
     try {
       const { s } = await demoSettings();
       res.json({ paused: s.paused, models: Object.entries(MODELS).map(([id, m]) => ({ id, label: m.label, note: m.note, enabled: s.models[id] !== false })),
         provider: { name: PROVIDER.name, agent_id: PROVIDER.agent_id, wallet: providerAddr() }, advertiser_id: advertiserId(),
-        limits: { session_message_cap: s.session_message_cap, session_payment_cap: s.session_payment_cap }, explorer: "https://sepolia.basescan.org" });
+        limits: { session_message_cap: s.session_message_cap, session_payment_cap: s.session_payment_cap }, explorer: "https://sepolia.basescan.org", show_tx_meta: SHOW_TX_META });
     } catch (e) { next(e); }
   });
 

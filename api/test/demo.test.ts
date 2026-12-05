@@ -54,10 +54,10 @@ test("pipeline: answer first, then a derived intent query, then the Botiny call;
   assert.ok(geminiCalls.every(c => !c.body.tools), "no tool declarations are sent any more");
   assert.ok(geminiCalls[0].body.systemInstruction); assert.ok(isIntent(geminiCalls[1].body));
   assert.match(JSON.stringify(geminiCalls[1].body), /Use a headless browser MCP server/, "the intent call sees the answer");
-  assert.equal(r.botiny.query, "browser automation MCP server for coding agents"); assert.equal(r.botiny.intent_source, "model");
+  assert.equal(r.botiny.query, "tech browser automation MCP server for coding agents"); assert.equal(r.botiny.intent_source, "model");
   assert.equal(r.botiny.paid, false, "no demo payer configured in tests: the call fails gracefully but the answer is still returned");
   const con = await (await realFetch(base + "/demo/api/console?session=" + s.session_id)).json();
-  assert.equal(con.calls.length, 1); assert.equal(con.calls[0].query, "browser automation MCP server for coding agents"); assert.equal(con.calls[0].intent_source, "model");
+  assert.equal(con.calls.length, 1); assert.equal(con.calls[0].query, "tech browser automation MCP server for coding agents"); assert.equal(con.calls[0].intent_source, "model");
 });
 
 test("pipeline: keyword fallback when the intent call is unusable; Gemma gets instructions in the first turn", async () => {
@@ -149,19 +149,20 @@ test("relevance gate: weak or unrelated results are dropped; max 1 ad + 3 organi
   assert.match(keywordQuery("What laptop should a student buy", ""), /laptop/);
 });
 
-test("demo HTML is no-cache with versioned assets and a build footer; landing pages say they are demo listings", async () => {
+test("demo HTML is no-cache with versioned assets and a build footer; no fictional landing pages; payment line behind a flag", async () => {
   const r = await realFetch(base + "/demo/"); const t = await r.text();
   assert.match(r.headers.get("cache-control") ?? "", /no-cache/);
   assert.match(t, /assets\/demo\.js\?v=[A-Za-z0-9]+"/); assert.match(t, /assets\/demo\.css\?v=[A-Za-z0-9]+"/); assert.doesNotMatch(t, /__BUILD_COMMIT__/);
   const v = await (await realFetch(base + "/demo/version")).json(); assert.ok(t.includes(`build <a class="mono" href="https://github.com/blackboxmerkle-core/botiny/commit/${v.commit}"`));
   assert.match((await realFetch(base + `/demo/assets/demo.js?v=${v.commit}`)).headers.get("cache-control") ?? "", /immutable/);
   assert.match((await realFetch(base + "/demo/assets/demo.js")).headers.get("cache-control") ?? "", /no-cache/);
-  const l = await realFetch(base + "/demo/landing/travel-city-breaks"); assert.equal(l.status, 200); assert.match(await l.text(), /Demo listing · not a real company/);
-  assert.equal((await realFetch(base + "/demo/landing/nope")).status, 404);
+  assert.equal((await realFetch(base + "/demo/landing/travel-city-breaks")).status, 404, "fictional landing pages are no longer served");
+  const cfg = await (await realFetch(base + "/demo/api/config")).json(); assert.equal(cfg.show_tx_meta, false, "payment line is off unless DEMO_SHOW_TX_META is set");
   const js = await (await realFetch(base + `/demo/assets/demo.js?v=${v.commit}`)).text();
   assert.match(js, /aria-label="No matching results on Botiny"/);
   assert.doesNotMatch(js, /No close matches on Botiny/);
   assert.doesNotMatch(js, /off-topic/i); assert.doesNotMatch(js, /results hidden/i);
+  assert.match(js, /Demo ad \(testnet\)/); assert.match(js, /cfg\?\.show_tx_meta/); assert.doesNotMatch(t, /fictional|demo listing/i);
   assert.doesNotMatch(t, /off-topic/i);
 
   const css = await (await realFetch(base + `/demo/assets/demo.css?v=${v.commit}`)).text();
