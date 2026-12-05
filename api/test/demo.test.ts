@@ -161,5 +161,7 @@ test("demo HTML is no-cache with versioned assets and a build footer; landing pa
   const js = await (await realFetch(base + `/demo/assets/demo.js?v=${v.commit}`)).text();
   assert.match(js, /aria-label="No matching results on Botiny"/);
   assert.doesNotMatch(js, /No close matches on Botiny/);
+  const css = await (await realFetch(base + `/demo/assets/demo.css?v=${v.commit}`)).text();
+  assert.match(css, /hr\.nomatch/); assert.match(css, /#86efac/); assert.match(css, /bottom:\s*6px/);
 
 });
