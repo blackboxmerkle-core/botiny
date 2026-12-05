@@ -137,6 +137,13 @@ test("relevance gate: off-topic results (score collisions without shared topic w
     R("Lisbon walking tours", "holiday tours in Lisbon", false, 260_000),
   ]);
   assert.deepEqual(out.shown.map(x => x.name), ["Demo Travel Co. city break holidays", "Lisbon walking tours"]); assert.equal(out.hidden, 3);
+  // "trip" alone is not enough: a ski-forecast MCP must not appear on a Lisbon holiday query
+  const ski = relevant("travel Lisbon 3 day holiday trip itinerary hotels flights", [
+    R("eu.skimetric/skimetric", "Snow forecasts, lift status, season history, costs and AI ski trip planning for Europe (MCP server)", false, 280_000),
+    R("travel.forgemesh.io", "Fare Pulse — cheapest live fares from a major US hub, cached snapshot.", false, 260_000),
+    R("Demo Travel Co. tours and things to do", "Travel guides and walking tours, day trips and things to do on holiday in Lisbon", false, 260_000),
+  ]);
+  assert.deepEqual(ski.shown.map(x => x.name), ["Demo Travel Co. tours and things to do"]); assert.equal(ski.hidden, 2);
   assert.equal(relevant("shopping student laptop", [R("Showcase x402 tools API", "search tools, APIs and MCP servers", true, 260_000)]).shown.length, 0, "no ad beats an irrelevant ad");
   assert.equal(guessCategory("I want to learn Spanish"), "education"); assert.equal(guessCategory("cheap protein meal plan"), "food"); assert.equal(guessCategory("hello there"), null);
   assert.match(keywordQuery("What laptop should a student buy", ""), /laptop/);

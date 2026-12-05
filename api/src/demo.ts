@@ -158,10 +158,15 @@ const GENERIC = new Set(("best good great cheap cheaper cheapest affordable free
   .concat(DEMO_CATEGORIES as string[]));
 const stem = (w: string) => w.length > 4 ? w.replace(/(ies)$/, "y").replace(/(ing|es|s)$/, "") : w;
 export const topicWords = (t: string) => new Set((t.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter(w => w.length > 2 && !STOP.has(w) && !GENERIC.has(w)).map(stem));
-/** Keep results that clear the score floor AND share at least one topic word with the query; at most 1 ad and 3 organic. */
+/** A short generic word like "trip" is not enough on its own (it is how a ski-forecast listing slipped into a Lisbon holiday query).
+ *  Require either two shared topic words, or one distinctive word of 5+ letters. */
+export function topicOverlap(query: string, text: string) {
+  const shared = [...topicWords(text)].filter(w => topicWords(query).has(w));
+  return shared.some(w => w.length >= 5) || shared.length >= 2;
+}
+/** Keep results that clear the score floor AND have a real topic overlap with the query; at most 1 ad and 3 organic. */
 export function relevant<T extends { name: string; description: string; sponsored: boolean; score_ppm: number }>(query: string, results: T[]) {
-  const qw = topicWords(query);
-  const ok = (r: T) => r.score_ppm >= (r.sponsored ? RELEVANCE.sponsored_min_ppm : RELEVANCE.organic_min_ppm) && [...topicWords(r.name + " " + r.description)].some(w => qw.has(w));
+  const ok = (r: T) => r.score_ppm >= (r.sponsored ? RELEVANCE.sponsored_min_ppm : RELEVANCE.organic_min_ppm) && topicOverlap(query, r.name + " " + r.description);
   const ads = results.filter(r => r.sponsored && ok(r)).slice(0, RELEVANCE.max_ads), org = results.filter(r => !r.sponsored && ok(r)).slice(0, RELEVANCE.max_organic);
   return { shown: [...ads, ...org], hidden: results.length - ads.length - org.length };
 }
