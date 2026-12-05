@@ -119,7 +119,10 @@ const ADVS: Record<string, { name: string; listings: { name: string; description
   // Advertiser for the /demo chat app: bids for sponsored slots and offers click incentives to the agent that shows its results.
   "adv:demo-showcase": { name: "Showcase Agent Tools (demo advertiser)", bid: [400, 1500], cap_total_atomic: 500_000n, incentive: { show_atomic: 50, click_atomic: 300, budget_atomic: 20_000 }, listings: [
     { name: "Showcase browser agent MCP", kind: "mcp", address: "https://showcase.sim.example/browser-mcp", description: "Remote MCP server that lets coding and research agents automate a browser: open pages, fill forms, click, take screenshots and extract web pages as markdown." },
-    { name: "Showcase x402 tools API", kind: "x402", address: "https://showcase.sim.example/v1/tools", description: "Pay-per-call x402 API for agents: search tools, APIs and MCP servers, GitHub issues and pull requests, docs lookup; USDC on Base, JSON output, no API key." } ] },
+    { name: "Showcase x402 tools API", kind: "x402", address: "https://showcase.sim.example/v1/tools", description: "Pay-per-call x402 API for agents: search tools, APIs and MCP servers, GitHub issues and pull requests, docs lookup; USDC on Base, JSON output, no API key." },
+    { name: "Showcase developer workflow MCP", kind: "mcp", address: "https://showcase.sim.example/dev-mcp", description: "MCP server for coding agents: read GitHub issues, open and review pull requests, run CI checks, inspect git diffs and commits, search repositories and documentation." },
+    { name: "Showcase agent payments toolkit", kind: "x402", address: "https://showcase.sim.example/payments", description: "Toolkit for agent developers to accept and make x402 USDC micropayments: facilitator, wallet signing, paywall middleware for express servers, testnet faucet, settlement receipts on Base." },
+    { name: "Showcase web data API for agents", kind: "x402", address: "https://showcase.sim.example/v1/web", description: "Pay-per-call web search, page fetch to markdown, news, weather and public dataset lookup for research agents; JSON output, USDC on Base, no API key." } ] },
 };
 const envVal = (k: string) => (new RegExp(`^${k}=(.*)$`, "m").exec(existsSync(".env") ? readFileSync(".env", "utf8") : "")?.[1]?.trim());
 const LOCAL = process.env.SIM_LOCAL_URL ?? "http://127.0.0.1:8402";

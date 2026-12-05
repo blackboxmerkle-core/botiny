@@ -151,11 +151,11 @@ async function gemini(model: string, contents: any[], system: string | null, max
   const key = process.env.GEMINI_API_KEY; if (!key) throw new Error("GEMINI_API_KEY not set");
   const body: any = { contents, generationConfig: { temperature: 0.6, maxOutputTokens: maxTokens } };
   if (system) body.systemInstruction = { parts: [{ text: system }] };
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     const r = await fetch(`${GEMINI}/${model}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body), signal: AbortSignal.timeout(45_000) });
     const j: any = await r.json().catch(() => ({}));
     if (r.ok) return j;
-    if ((r.status === 503 || r.status === 429) && attempt === 0) { await new Promise(ok => setTimeout(ok, 1500)); continue; }
+    if ((r.status === 503 || r.status === 429) && attempt < 2) { await new Promise(ok => setTimeout(ok, 2500 * (attempt + 1))); continue; }
     throw Object.assign(new Error(`model ${r.status}: ${String(j?.error?.message ?? "").slice(0, 160)}`), { upstream: r.status });
   }
 }
@@ -180,9 +180,11 @@ async function deriveQuery(model: string, msg: string, answer: string, sys: bool
       await onCall();
       const input = `User message:\n${msg.slice(0, 600)}\n\nAssistant answer:\n${answer.slice(0, 1500)}`;
       const contents = [{ role: "user", parts: [{ text: sys ? input : `${INTENT_PROMPT}\n\n${input}` }] }];
-      const j = await gemini(model, contents, sys ? INTENT_PROMPT : null, 120);
-      const t = textOf(j?.candidates?.[0]?.content); const m = /\{[\s\S]*?\}/.exec(t);
-      const qy = String(JSON.parse(m ? m[0] : t)?.query ?? "").replace(/\s+/g, " ").trim().slice(0, 140);
+      const j = await gemini(model, contents, sys ? INTENT_PROMPT : null, 900);
+      const t = textOf(j?.candidates?.[0]?.content);
+      // Gemma may think out loud before the JSON, so take the last real {"query": "..."} in the text.
+      const found = [...t.matchAll(/"query"\s*:\s*"([^"\n]{3,200})"/g)].map((x) => x[1]).filter((x) => x.trim() !== "..." && !/^\.+$/.test(x.trim()));
+      const qy = (found.length ? found[found.length - 1] : "").replace(/\s+/g, " ").trim().slice(0, 140);
       if (qy.split(" ").length >= 2) return { query: qy, source: "model" };
     } catch { /* fall through to keywords */ }
   }
