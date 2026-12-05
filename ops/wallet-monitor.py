@@ -62,6 +62,16 @@ WALLETS = (
         "watch_usdc": True,
         "threshold": "ETH low below 0.002, empty at 0; USDC low below 2, empty below 1 (agents stop)",
     },
+    {
+        # /demo chat app: pays the agent's x402 queries (EIP-3009, so it needs no ETH)
+        "name": "demo-payer",
+        "address": "0xEA598251CbFEA9f24Bd3B5Dae7994Cbe2F8C042A",
+        "watch_eth": False,
+        "watch_usdc": True,
+        "usdc_low": "0.5",
+        "usdc_empty": "0.02",
+        "threshold": "USDC low below 0.5, empty below 0.02 (demo searches stop)",
+    },
 )
 
 
@@ -127,7 +137,7 @@ def atomic_to_usdc(atomic: int) -> Decimal:
     return (Decimal(atomic) / Decimal(10**6)).quantize(Decimal("0.000001"))
 
 
-def classify(eth: Decimal, usdc: Decimal, watch_eth: bool, watch_usdc: bool) -> str:
+def classify(eth: Decimal, usdc: Decimal, watch_eth: bool, watch_usdc: bool, usdc_low: Decimal = USDC_LOW, usdc_empty: Decimal = USDC_EMPTY) -> str:
     parts = []
     if watch_eth:
         if eth <= 0:
@@ -137,9 +147,9 @@ def classify(eth: Decimal, usdc: Decimal, watch_eth: bool, watch_usdc: bool) -> 
         else:
             parts.append("ok")
     if watch_usdc:
-        if usdc < USDC_EMPTY:
+        if usdc < usdc_empty:
             parts.append("empty")
-        elif usdc < USDC_LOW:
+        elif usdc < usdc_low:
             parts.append("low")
         else:
             parts.append("ok")
@@ -166,7 +176,8 @@ def fetch_balances(urls: list[str]) -> tuple[list[dict], str]:
             usdc_atomic = int(raw, 16)
         eth = wei_to_eth(wei)
         usdc = atomic_to_usdc(usdc_atomic)
-        status = classify(eth, usdc, w["watch_eth"], w["watch_usdc"])
+        status = classify(eth, usdc, w["watch_eth"], w["watch_usdc"],
+                          Decimal(w.get("usdc_low", USDC_LOW)), Decimal(w.get("usdc_empty", USDC_EMPTY)))
         rows.append(
             {
                 "name": w["name"],

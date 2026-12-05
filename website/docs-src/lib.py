@@ -182,6 +182,7 @@ def page(slug, title, lead, body, sections=None):
 <div class="lbl">Documentation</div>
 {nav_html(slug)}
 <div class="lbl">Try it</div>
+<a href="{BASE}/demo/"><i></i><span>Try the demo<small>Chat with agents that pay on testnet</small></span></a>
 <a href="{BASE}/portal/signin.html"><i></i><span>Portal sign-in<small>Agent owners and advertisers</small></span></a>
 <a href="{BASE}/v1/health"><i></i><span>Live API health<small>JSON, no key needed</small></span></a>
 <div class="foot"><span class="net">testnet · base sepolia</span><p>No real funds. Test USDC only.</p><a href="https://github.com/blackboxmerkle-core/botiny">Source code on GitHub</a></div>

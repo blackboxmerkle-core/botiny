@@ -23,6 +23,7 @@ services:
     restart: unless-stopped
     env_file:
       - /home/botiny/botiny/.env
+      - /home/botiny/botiny/demo.env      # demo chat app: GEMINI_API_KEY, demo agent payer key, provider address (0600)
     environment:
       DATABASE_URL: postgres://agent:${POSTGRES_PASSWORD}@postgres:5432/botiny
       API_HOST: 0.0.0.0

@@ -108,12 +108,17 @@ const ADV_FILE = "logs/sim-advertisers.json";                 // holds advertise
 const ADV_CAP_TOTAL = BigInt(process.env.SIM_ADV_CAP_ATOMIC ?? "50000");   // max 0.05 USDC top-ups per advertiser (lifetime)
 const ADV_TOPUP = 5000n;                                        // 0.005 USDC per top-up
 const ADV_REFILL_GAP_MS = Number(process.env.SIM_ADV_REFILL_GAP_MS ?? 20 * 60_000); // leave depletion visible before refilling
-const ADVS: Record<string, { name: string; listings: { name: string; description: string; kind: string; address: string }[]; bid: [number, number] }> = {
+const ADVS: Record<string, { name: string; listings: { name: string; description: string; kind: string; address: string }[]; bid: [number, number];
+  incentive?: { show_atomic: number; click_atomic: number; budget_atomic: number } }> = {
   "adv:sim-scout": { name: "Scout Data (simulated)", bid: [200, 1200], listings: [
     { name: "Scout x402 data search", kind: "x402", address: "https://scout.sim.example/v1/search", description: "Pay-per-call x402 search API over public datasets, knowledge graph data and agent service catalogues; JSON output; USDC on Base." } ] },
   "adv:sim-forge": { name: "Forge Dev Tools (simulated)", bid: [200, 1200], listings: [
     { name: "Forge MCP dev toolkit", kind: "mcp", address: "https://forge.sim.example/mcp", description: "Remote MCP server for coding agents: browser automation, GitHub issues and pull requests, git diff, local files." },
     { name: "Forge MCP docs search", kind: "mcp", address: "https://forge.sim.example/docs/mcp", description: "MCP server to search developer documentation and errors for coding agents." } ] },
+  // Advertiser for the /demo chat app: bids for sponsored slots and offers click incentives to the agent that shows its results.
+  "adv:demo-showcase": { name: "Showcase Agent Tools (demo advertiser)", bid: [400, 1500], incentive: { show_atomic: 50, click_atomic: 300, budget_atomic: 20_000 }, listings: [
+    { name: "Showcase browser agent MCP", kind: "mcp", address: "https://showcase.sim.example/browser-mcp", description: "Remote MCP server that lets coding and research agents automate a browser: open pages, fill forms, click, take screenshots and extract web pages as markdown." },
+    { name: "Showcase x402 tools API", kind: "x402", address: "https://showcase.sim.example/v1/tools", description: "Pay-per-call x402 API for agents: search tools, APIs and MCP servers, GitHub issues and pull requests, docs lookup; USDC on Base, JSON output, no API key." } ] },
 };
 const envVal = (k: string) => (new RegExp(`^${k}=(.*)$`, "m").exec(existsSync(".env") ? readFileSync(".env", "utf8") : "")?.[1]?.trim());
 const LOCAL = process.env.SIM_LOCAL_URL ?? "http://127.0.0.1:8402";
@@ -130,6 +135,8 @@ async function ensureAdvertiser(id: string) {
     const lr: any = await (await fetch(`${LOCAL}/v1/listings`, { method: "POST", headers: adminH(), body: JSON.stringify({ provider_id: id, ...l, tags: ["simulated"] }) })).json();
     listing_ids.push(lr.listing_id);
   }
+  const inc = ADVS[id].incentive;
+  if (inc) for (const lid of listing_ids) await fetch(`${LOCAL}/v1/advertisers/me/listings/${lid}/incentive`, { method: "PUT", headers: { authorization: "Bearer " + j.api_key, "content-type": "application/json" }, body: JSON.stringify(inc) });
   st[id] = { api_key: j.api_key, listing_ids, last_topup: 0 };
   writeFileSync(ADV_FILE, JSON.stringify(st, null, 1));
   return st[id];
@@ -170,4 +177,4 @@ if (existsSync(PID)) { try { process.kill(Number(readFileSync(PID, "utf8")), 0);
 writeFileSync(PID, String(process.pid));
 const shutdown = () => { stopping = true; };
 process.on("SIGTERM", shutdown); process.on("SIGINT", shutdown);
-Promise.all([loop("research-agent", 2_000), loop("dev-agent", 20_000), advLoop("adv:sim-scout", 5_000), advLoop("adv:sim-forge", 12_000)]).finally(() => { try { unlinkSync(PID); } catch {} process.exit(0); });
+Promise.all([loop("research-agent", 2_000), loop("dev-agent", 20_000), advLoop("adv:sim-scout", 5_000), advLoop("adv:sim-forge", 12_000), advLoop("adv:demo-showcase", 8_000)]).finally(() => { try { unlinkSync(PID); } catch {} process.exit(0); });

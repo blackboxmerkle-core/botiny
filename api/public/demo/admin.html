@@ -1,0 +1,82 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Demo admin · Botiny</title><link rel="icon" href="assets/mark.svg">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/demo.css">
+<style>
+main{max-width:1240px;margin:0 auto;padding:22px 26px 60px}.top{display:flex;align-items:center;gap:12px;margin-bottom:18px;flex-wrap:wrap}.top h1{font-size:26px}
+.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.g2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.box{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px;min-width:0}.box h2{font-size:15px;margin-bottom:10px}
+.kpi{background:#fff}table{width:100%;border-collapse:collapse;font-size:12.5px}th{text-align:left;font:600 10.5px "JetBrains Mono";color:var(--mute);text-transform:uppercase;letter-spacing:.06em;padding:6px 6px;border-bottom:1px solid var(--line)}
+td{padding:6px;border-bottom:1px solid var(--soft);vertical-align:top}td.m{font-family:"JetBrains Mono";font-size:12px}
+.sec{margin-top:16px}.ctl{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.ctl label{font:600 11px "JetBrains Mono";color:var(--mute);display:block;margin-bottom:4px}
+.ctl input{width:100%;border:1px solid var(--line);border-radius:10px;padding:7px 9px;font:13px Inter}.tog{display:flex;gap:8px;flex-wrap:wrap}
+.tog button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;cursor:pointer;font:500 13px Inter}.tog button.on{border-color:var(--green);background:#22b57314;color:#137a4b}
+.tog button.off{border-color:var(--red);background:#ff4d3d12;color:#b42318}.warn{color:#b42318;font-weight:600}
+svg text{font:10px "JetBrains Mono";fill:#6B7280}.legend{display:flex;gap:12px;font-size:11.5px;color:var(--sub);margin-bottom:6px}.legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:4px}
+@media (max-width:900px){.g4,.g3,.g2,.ctl{grid-template-columns:1fr 1fr}}
+</style></head><body>
+<div class="stripe"><i></i><i></i><i></i><i></i></div>
+<header><div class="brand"><img src="assets/mark.svg" alt="">Botiny <small>demo admin</small></div><span class="pill">testnet · base-sepolia</span><span class="pill" id="state">…</span><span class="sp"></span>
+<nav><a href="/demo/">Open demo</a><a href="/dashboard">Operator dashboard</a></nav></header>
+<main>
+ <div class="top"><h1>Demo chat: usage and management</h1><span class="sub" id="upd" style="color:var(--mute)"></span><span style="flex:1"></span><button class="btn" id="pause" style="height:36px">…</button></div>
+ <div class="g4" id="aud"></div>
+ <div class="g4 sec" id="money"></div>
+ <div class="g2 sec"><div class="box"><h2>Daily activity (last 14 days, London time)</h2><div class="legend"><span><i style="background:var(--blue)"></i>visitors</span><span><i style="background:var(--yellow)"></i>messages</span><span><i style="background:var(--green)"></i>payments</span></div><div id="chart"></div></div>
+  <div class="box"><h2>Messages per model</h2><table id="models"></table><h2 style="margin-top:14px">Wallets</h2><table id="wallets"></table></div></div>
+ <div class="box sec"><h2>Management</h2>
+  <label style="font:600 11px 'JetBrains Mono';color:var(--mute)">Models</label><div class="tog" id="modtog" style="margin:6px 0 14px"></div>
+  <div class="ctl" id="caps"></div><div style="margin-top:12px;display:flex;gap:10px;align-items:center"><button class="btn" id="save" style="height:36px">Save limits</button><span id="msg" class="sub"></span></div></div>
+ <div class="g2 sec"><div class="box"><h2>Recent sessions</h2><table id="sessions"></table></div><div class="box"><h2>Errors and limit hits</h2><table id="problems"></table></div></div>
+</main>
+<script>
+(() => {
+  const $ = s => document.querySelector(s), esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const usdc = a => (Number(a || 0) / 1e6).toLocaleString("en-GB", { maximumFractionDigits: 6 });
+  const tm = t => new Date(t).toLocaleString("en-GB", { timeZone: "Europe/London", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+  const H = { "content-type": "application/json", "X-Botiny-Client": "demo-admin" };
+  let st = null;
+  const CAPS = [["daily_payment_cap_atomic", "Daily payment cap (atomic USDC)"], ["daily_llm_call_cap", "Daily model calls"], ["session_message_cap", "Messages per chat"], ["session_payment_cap", "Payments per chat"],
+    ["ip_messages_per_hour", "Messages per network / hour"], ["ip_payments_per_day", "Payments per network / day"], ["low_usdc_warn", "Low-funds warning (USDC)"]];
+  const kpi = (l, v, s, c = "") => `<div class="kpi ${c}"><span>${l}</span><b>${v}</b><small>${s}</small></div>`;
+  function chart(d) {
+    const W = 560, Hh = 150, n = d.length, bw = W / n, max = Math.max(1, ...d.flatMap(x => [x.visitors, x.messages, x.payments]));
+    const bars = d.map((x, i) => [["visitors", "#2F6BFF"], ["messages", "#FFC83D"], ["payments", "#22B573"]].map(([k, c], j) => { const h = (x[k] / max) * (Hh - 24); return `<rect x="${i * bw + 4 + j * (bw - 8) / 3}" y="${Hh - 16 - h}" width="${(bw - 8) / 3 - 1}" height="${h}" fill="${c}" rx="2"><title>${x.day} ${k}: ${x[k]}</title></rect>`; }).join("")
+      + (i % 2 === 0 ? `<text x="${i * bw + bw / 2}" y="${Hh - 3}" text-anchor="middle">${x.day.slice(5)}</text>` : "")).join("");
+    return `<svg viewBox="0 0 ${W} ${Hh}" width="100%">${bars}<text x="2" y="10">max ${max}</text></svg>`;
+  }
+  async function load() {
+    const r = await fetch("/demo/admin/api/stats", { headers: H }); if (!r.ok) { $("#upd").textContent = "stats " + r.status; return; }
+    const s = await r.json(); st = s.settings; const a = s.audience;
+    $("#state").textContent = st.paused ? "paused" : "live"; $("#state").className = "pill " + (st.paused ? "r" : "g"); $("#pause").textContent = st.paused ? "Resume demo" : "Pause demo";
+    $("#aud").innerHTML = [["Active now", a.active_now, "last 5 minutes"], ["Today", a.today, "since midnight London"], ["Last 7 days", a.last_7_days, ""], ["All time", a.all_time, ""]]
+      .map(([l, x, sub]) => kpi(l, `${x.visitors} visitors`, `${x.sessions} sessions · ${x.chats_started} chats · ${x.messages} messages · ${x.networks} networks ${sub ? "· " + sub : ""}`)).join("");
+    const u = s.usage, m = s.money, t = s.today;
+    $("#money").innerHTML = kpi("Botiny calls", u.botiny_calls, `${u.payments} paid · ${m.settled} settled · ${u.llm_calls} model calls`, "p")
+      + kpi("USDC paid to Botiny", usdc(u.usdc_spent_atomic), `today ${usdc(t.usdc_spent_atomic)} of ${usdc(st.daily_payment_cap_atomic)} cap · ${t.llm_calls}/${st.daily_llm_call_cap} model calls`, "p")
+      + kpi("Provider earned", usdc(m.provider_earned_atomic), `${esc(s.provider.name)} · ${m.clicks} clicks`, "e")
+      + kpi("Advertiser spend", usdc(m.advertiser_spend_atomic), `on demo queries · ${u.limit_hits} limit hits · ${u.errors} errors`, "s");
+    $("#chart").innerHTML = chart(s.daily);
+    $("#models").innerHTML = "<tr><th>Model</th><th>Messages</th><th>Botiny calls</th><th>Errors</th></tr>" + s.per_model.map(x => `<tr><td>${esc(s.models[x.model]?.label ?? x.model)}</td><td>${x.messages}</td><td>${x.botiny_calls}</td><td>${x.errors}</td></tr>`).join("");
+    $("#modtog").innerHTML = Object.entries(s.models).map(([id, mm]) => `<button data-id="${id}" class="${st.models[id] === false ? "off" : "on"}">${esc(mm.label)}: ${st.models[id] === false ? "off" : "on"}</button>`).join("");
+    $("#modtog").querySelectorAll("button").forEach(b => b.onclick = () => save({ models: { [b.dataset.id]: st.models[b.dataset.id] === false } }));
+    if (!$("#caps").dataset.done) { $("#caps").innerHTML = CAPS.map(([k, l]) => `<div><label>${l}</label><input id="c-${k}" type="number" step="any" value="${st[k]}"></div>`).join(""); $("#caps").dataset.done = 1; }
+    $("#sessions").innerHTML = "<tr><th>Last seen</th><th>Visitor</th><th>Model</th><th>Msgs</th><th>Paid</th><th>USDC</th></tr>" + s.sessions.map(x => `<tr><td>${tm(x.last_seen)}</td><td class="m">${esc(x.visitor)}</td><td>${esc(s.models[x.model]?.label ?? x.model ?? "–")}</td><td>${x.messages}</td><td>${x.payments}</td><td class="m">${usdc(x.spent_atomic)}</td></tr>`).join("");
+    $("#problems").innerHTML = "<tr><th>When</th><th>Kind</th><th>Model</th><th>Detail</th></tr>" + (s.problems.length ? s.problems.map(x => `<tr><td>${tm(x.at)}</td><td>${esc(x.kind)}</td><td>${esc(x.model ?? "")}</td><td class="m">${esc(x.detail.what ?? x.detail.reason ?? x.detail.error ?? "unpaid call " + (x.detail.status ?? ""))}</td></tr>`).join("") : '<tr><td colspan="4" class="sub">None so far.</td></tr>');
+    $("#upd").textContent = "updated " + tm(Date.now());
+  }
+  async function wallets() {
+    const r = await fetch("/demo/admin/api/wallets", { headers: H }); if (!r.ok) return; const w = await r.json();
+    const row = x => !x?.address ? "" : `<tr><td>${esc(x.role)}</td><td class="m"><a href="https://sepolia.basescan.org/address/${x.address}" target="_blank" rel="noopener">${x.address.slice(0, 8)}…${x.address.slice(-6)}</a></td><td class="m ${x.usdc < w.low_usdc_warn ? "warn" : ""}">${x.error ? "rpc error" : x.usdc.toFixed(4) + " USDC" + (x.usdc < w.low_usdc_warn ? " · low" : "")}</td><td class="m">${x.error ? "" : x.eth.toFixed(5) + " ETH"}</td></tr>`;
+    $("#wallets").innerHTML = "<tr><th>Wallet</th><th>Address</th><th>USDC</th><th>ETH</th></tr>" + row(w.payer) + row(w.provider) + row(w.advertiser_funder)
+      + `<tr><td>Advertiser prepaid (${esc(w.advertiser_id)})</td><td class="m">Botiny balance</td><td class="m ${w.advertiser_prepaid_usdc < 0.002 ? "warn" : ""}">${w.advertiser_prepaid_usdc.toFixed(4)} USDC</td><td></td></tr>`;
+  }
+  async function save(patch) {
+    const r = await fetch("/demo/admin/api/settings", { method: "POST", headers: H, body: JSON.stringify(patch) }); const j = await r.json().catch(() => ({}));
+    $("#msg").textContent = r.ok ? "Saved." : (j.message || "Save failed: " + r.status); await load();
+  }
+  $("#pause").onclick = () => save({ paused: !st.paused });
+  $("#save").onclick = () => { const p = {}; for (const [k] of CAPS) p[k] = Number($("#c-" + k).value); save(p); };
+  load(); wallets(); setInterval(load, 10000); setInterval(wallets, 60000);
+})();
+</script></body></html>

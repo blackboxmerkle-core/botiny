@@ -1,0 +1,71 @@
+(() => {
+  const $ = s => document.querySelector(s), esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const usdc = a => (Number(a || 0) / 1e6).toLocaleString("en-GB", { maximumFractionDigits: 6 }) + " USDC";
+  const short = h => h ? h.slice(0, 8) + "…" + h.slice(-6) : "";
+  const vid = localStorage.botinyDemoVisitor || (localStorage.botinyDemoVisitor = crypto.randomUUID());
+  let cfg = null, model = localStorage.botinyDemoModel || null, session = sessionStorage.botinyDemoSession || null, hist = [], busy = false, explorer = "https://sepolia.basescan.org";
+  const api = async (p, o = {}) => { const r = await fetch(p, { ...o, headers: { "content-type": "application/json", ...(o.headers || {}) } }); const j = await r.json().catch(() => ({})); return { ok: r.ok, status: r.status, j }; };
+  async function newSession() { const r = await api("/demo/api/session", { method: "POST", body: JSON.stringify({ visitor_id: vid }) }); if (!r.ok) { note(r.j.message || "Couldn't start a chat."); return null; } session = sessionStorage.botinyDemoSession = r.j.session_id; return session; }
+  function add(cls, html) { const d = document.createElement("div"); d.className = "msg " + cls; d.innerHTML = html; $("#log").appendChild(d); $("#log").scrollTop = 1e9; return d; }
+  const note = t => add("note", esc(t));
+  function renderModels() {
+    $("#models").innerHTML = cfg.models.map(m => `<button data-id="${m.id}" class="${m.id === model ? "on" : ""}" ${m.enabled ? "" : "disabled title='switched off by the operator'"}>${esc(m.label)}<small>${esc(m.note)}</small></button>`).join("");
+    $("#models").querySelectorAll("button").forEach(b => b.onclick = () => { model = localStorage.botinyDemoModel = b.dataset.id; renderModels(); });
+  }
+  function toolHtml(b) {
+    if (!b) return "";
+    if (b.limited) return `<div class="tool"><div class="h">Botiny search skipped · ${esc(b.limited)}</div></div>`;
+    const tx = b.tx ? `<a href="${explorer}/tx/${b.tx}" target="_blank" rel="noopener">tx ${short(b.tx)} ↗</a>` : "";
+    const head = `<div class="h"><span class="pill ${b.paid ? "g" : "r"}">${b.paid ? "paid " + usdc(b.amount_atomic) : "payment failed"}</span>Botiny search: “${esc(b.query)}” ${tx}</div>`;
+    const cards = (b.results || []).map(r => `<a class="card" href="${esc(r.url)}" target="_blank" rel="noopener"><b>${esc(r.name)}</b><p>${esc(r.description)}</p><div class="k"><span>${esc(r.kind)}</span>${r.sponsored ? '<span class="pill y">sponsored</span>' : ""}${r.click_incentive_atomic ? `<span class="pill g">click earns ${usdc(r.click_incentive_atomic)}</span>` : ""}</div></a>`).join("");
+    return `<div class="tool">${head}<div class="cards">${cards || '<span class="sub">No results.</span>'}</div></div>`;
+  }
+  async function send(text) {
+    if (busy || !text.trim()) return;
+    if (!model) { note("Pick a model first."); return; }
+    if (!session && !(await newSession())) return;
+    busy = true; $("#send").disabled = true; $("#sugg").style.display = "none";
+    add("u", esc(text)); const wait = add("a", `<span class="who">${esc(cfg.models.find(m => m.id === model)?.label)}</span><span class="typing"><i></i><i></i><i></i></span>`);
+    try {
+      const r = await api("/demo/api/chat", { method: "POST", body: JSON.stringify({ session_id: session, model, message: text, history: hist }) });
+      if (r.status === 400 && r.j.error === "no_session") { session = null; sessionStorage.removeItem("botinyDemoSession"); wait.remove(); note(r.j.message); return; }
+      if (!r.ok) { wait.remove(); note(r.j.message || "Something went wrong. Please try again."); return; }
+      wait.innerHTML = `<span class="who">${esc(cfg.models.find(m => m.id === model)?.label)}</span>${esc(r.j.reply)}${toolHtml(r.j.botiny)}`;
+      hist.push({ role: "user", text }, { role: "model", text: r.j.reply }); hist = hist.slice(-12);
+      refresh();
+    } catch { wait.remove(); note("Network error. Please try again."); }
+    finally { busy = false; $("#send").disabled = false; $("#log").scrollTop = 1e9; }
+  }
+  async function refresh() {
+    if (!session) return;
+    const r = await api("/demo/api/console?session=" + encodeURIComponent(session)); if (!r.ok) return;
+    const t = r.j.totals, c = r.j.calls;
+    $("#k-paid").textContent = usdc(t.paid_atomic); $("#k-calls").textContent = `${t.settled} settled of ${t.calls} queries`;
+    $("#k-earned").textContent = usdc(t.earned_atomic); $("#k-offered").textContent = t.offered_atomic ? `up to ${usdc(t.offered_atomic)} on offer` : "incentives on clicks";
+    $("#k-spend").textContent = usdc(t.advertiser_spend_atomic);
+    $("#k-spons").textContent = c.reduce((a, x) => a + x.sponsored, 0); $("#k-clicks").textContent = c.reduce((a, x) => a + x.clicks, 0) + " clicks on tracked links";
+    $("#events").innerHTML = c.length ? c.slice().reverse().map(x => `<div class="ev"><div class="t"><q>${esc(x.query)}</q><span class="pill ${x.payment_status === "settled" ? "g" : x.payment_status ? "y" : "r"}">${esc(x.payment_status || "not paid")}</span></div>
+      <div class="row"><span>Paid</span><span class="mono">${usdc(x.price_atomic)}</span></div>
+      <div class="row"><span>Advertiser spend</span><span class="mono">${usdc(x.advertiser_spend_atomic)}</span></div>
+      <div class="row"><span>Chat earned</span><span class="mono">${usdc(x.earned_atomic)}${x.clicks ? ` · ${x.clicks} click${x.clicks > 1 ? "s" : ""}` : ""}</span></div>
+      <div class="row"><span>${esc(x.model)}</span><span>${x.tx_url ? `<a class="mono" href="${x.tx_url}" target="_blank" rel="noopener">${short(x.settle_tx)} ↗</a>` : '<span class="mono">no tx</span>'}</span></div>
+      <div class="row"><span>Request</span><a class="mono" href="/v1/requests/${esc(x.request_id)}/replay" target="_blank" rel="noopener">replay ${esc(String(x.request_id).slice(4, 12))} ↗</a></div></div>`).join("")
+      : '<div class="empty">No Botiny calls yet. Ask for a tool recommendation.</div>';
+  }
+  function wallets() {
+    const w = (label, a) => a ? `<div class="row"><span>${label}</span><a class="mono" href="${explorer}/address/${a}" target="_blank" rel="noopener">${short(a)} ↗</a></div>` : "";
+    $("#wallets").innerHTML = w(`App provider · ${esc(cfg.provider.name)}`, cfg.provider.wallet) + w("Agent payer (pays queries)", cfg.payer) + `<div class="row"><span>Agent id</span><span class="mono">${esc(cfg.provider.agent_id)}</span></div>`;
+  }
+  async function init() {
+    const r = await api("/demo/api/config"); cfg = r.j; explorer = cfg.explorer || explorer;
+    const en = cfg.models.filter(m => m.enabled); if (!en.find(m => m.id === model)) model = en[0]?.id || null;
+    renderModels(); wallets();
+    if (cfg.paused) note("The demo is paused right now. Please check back soon.");
+    $("#f").onsubmit = e => { e.preventDefault(); const v = $("#t").value; $("#t").value = ""; send(v); };
+    $("#t").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#f").requestSubmit(); } };
+    $("#sugg").querySelectorAll("button").forEach(b => b.onclick = () => send(b.textContent));
+    $("#new").onclick = async () => { hist = []; session = null; sessionStorage.removeItem("botinyDemoSession"); $("#log").querySelectorAll(".msg:not(:first-child)").forEach(n => n.remove()); $("#sugg").style.display = ""; await refresh(); $("#events").innerHTML = '<div class="empty">No Botiny calls yet. Ask for a tool recommendation.</div>'; ["#k-paid", "#k-earned", "#k-spend"].forEach(s => $(s).textContent = "0 USDC"); };
+    refresh(); setInterval(refresh, 4000);
+  }
+  init();
+})();

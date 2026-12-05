@@ -1,3 +1,4 @@
+import { demoRouter } from "./demo";
 import express from "express";
 import { randomUUID } from "node:crypto";
 import { pool } from "./db";
@@ -125,6 +126,7 @@ export function createApp() {
   app.use("/portal", portalStatic());                             // portal front end, same origin (no CORS)
   app.use("/dashboard", basicAuth(), dashboardRouter()); // HTTP basic auth (admin / DASHBOARD_PASSWORD)
   app.use("/dashboard", basicAuth(), suggestionsAdminRouter());   // listing-suggestion review (admin)
+  app.use(demoRouter());                                           // public demo chat app (/demo) + its operator dashboard (/demo/admin)
   app.use(portalRouter());                                         // human portal: SIWE, suggestions, agent-owner monitoring
   app.get("/v1/health", async (_q, r) => {
     const act = MODE === "mock" ? [] : await activeChains().catch(() => []);

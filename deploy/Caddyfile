@@ -8,7 +8,7 @@
 	encode gzip
 	header -Server
 
-	@api path /v1/* /api/* /dashboard /dashboard/* /portal /portal/* /mcp /c/* /r/* /advertiser /.well-known/*
+	@api path /v1/* /api/* /dashboard /dashboard/* /portal /portal/* /demo /demo/* /mcp /c/* /r/* /advertiser /.well-known/*
 	handle @api {
 		reverse_proxy api:8402
 	}
