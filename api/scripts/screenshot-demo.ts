@@ -9,18 +9,46 @@ const base = (process.env.DEMO_URL ?? "https://preview.botiny.blackboxmerkle.xyz
   const p = await ctx.newPage();
   await p.goto(base + "/demo/", { waitUntil: "networkidle" });
   await p.click(`#models button[data-id="${process.env.MODEL ?? "gemini-3.5-flash-lite"}"]`);
-  await p.fill("#t", process.env.MSG ?? "I need a pay-per-call API my agent can use to find tools and MCP servers. Any suggestions?");
-  await p.click("#send");
-  const noMatch = process.env.NO_MATCH === "1";
-  await p.waitForSelector(noMatch ? "hr.nomatch" : ".tool .cards", { timeout: 120_000 });
-  if (!noMatch) {
-    const card = p.locator(".tool .card").first();
-    const [tab] = await Promise.all([ctx.waitForEvent("page", { timeout: 20_000 }).catch(() => null), card.click()]);
-    if (tab) { await tab.waitForLoadState("domcontentloaded", { timeout: 20_000 }).catch(() => {}); console.log("clicked ->", tab.url().slice(0, 80)); await tab.close(); }
+  const send = async (msg: string) => {
+    await p.fill("#t", msg);
+    await p.click("#send");
+    await p.waitForSelector(".tool .card.ad, hr.nomatch", { timeout: 120_000 });
+    await p.waitForFunction(() => !document.querySelector("#send")?.hasAttribute("disabled"), { timeout: 30_000 }).catch(() => {});
+  };
+  if (process.env.AD_STATES === "1") {
+    await p.setViewportSize({ width: 1440, height: 1100 });
+    await send("Plan a 3-day holiday in Lisbon for me");
+    await p.waitForSelector(".tool .card.ad", { timeout: 30_000 });
+    await p.waitForSelector(".tool .card:not(.ad)", { timeout: 15_000 }).catch(() => {});
+    await p.evaluate(() => {
+      document.querySelectorAll(".msg.a").forEach(m => {
+        const tool = m.querySelector(".tool");
+        const who = m.querySelector(".who");
+        if (!tool || !who) return;
+        let n: ChildNode | null = who.nextSibling;
+        while (n && n !== tool) { const next = n.nextSibling; if ((n as HTMLElement).style) (n as HTMLElement).style.display = "none"; else if (n.nodeType === 3) n.textContent = ""; n = next; }
+      });
+    });
+    const ad = p.locator(".tool .card.ad").first();
+    await ad.scrollIntoViewIfNeeded();
+    await ad.hover();
+    await p.waitForTimeout(800);
+    await p.screenshot({ path: `${out}/${process.env.OUT_FILE ?? "demo-ad-states.png"}`, fullPage: false });
+  } else {
+
+    await p.fill("#t", process.env.MSG ?? "I need a pay-per-call API my agent can use to find tools and MCP servers. Any suggestions?");
+    await p.click("#send");
+    const noMatch = process.env.NO_MATCH === "1";
+    await p.waitForSelector(noMatch ? "hr.nomatch" : ".tool .cards", { timeout: 120_000 });
+    if (!noMatch) {
+      const card = p.locator(".tool .card").first();
+      const [tab] = await Promise.all([ctx.waitForEvent("page", { timeout: 20_000 }).catch(() => null), card.click()]);
+      if (tab) { await tab.waitForLoadState("domcontentloaded", { timeout: 20_000 }).catch(() => {}); console.log("clicked ->", tab.url().slice(0, 80)); await tab.close(); }
+    }
+    await p.locator(noMatch ? "hr.nomatch" : ".tool").first().scrollIntoViewIfNeeded();
+    await p.waitForTimeout(noMatch ? 2500 : 9000);
+    await p.screenshot({ path: `${out}/${process.env.OUT_FILE ?? "demo-chat.png"}`, fullPage: false });
   }
-  await p.locator(noMatch ? "hr.nomatch" : ".tool").first().scrollIntoViewIfNeeded();
-  await p.waitForTimeout(noMatch ? 2500 : 9000);
-  await p.screenshot({ path: `${out}/${process.env.OUT_FILE ?? "demo-chat.png"}`, fullPage: false });
   console.log("console", await p.locator(".kpis").innerText());
   if (process.env.DASHBOARD_PASSWORD) {
     const a = await b.newContext({ viewport: { width: 1440, height: 1300 }, httpCredentials: { username: process.env.DASHBOARD_USER || "admin", password: process.env.DASHBOARD_PASSWORD } });

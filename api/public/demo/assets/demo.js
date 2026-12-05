@@ -19,7 +19,9 @@
     if (b.skipped) return `<div class="tool"><div class="h">No Botiny query: ${esc(b.skipped)}</div></div>`;
     if (b.limited) return `<div class="tool"><div class="h">Botiny search skipped · ${esc(b.limited)}. Answer shown without matches.</div></div>`;
     const tx = b.tx ? `<a href="${explorer}/tx/${b.tx}" target="_blank" rel="noopener">tx ${short(b.tx)} ↗</a>` : "";
-    const cards = (b.results || []).map(r => `<a class="card${r.sponsored ? " ad" : ""}" href="${esc(r.url)}" target="_blank" rel="noopener">${r.sponsored ? '<span class="ad-label">Ad</span>' : ""}<b>${esc(r.name)}</b><p>${esc(r.description)}</p><div class="k"><span>${esc(r.kind)}</span>${r.click_incentive_atomic ? `<span class="pill g">click earns ${usdc(r.click_incentive_atomic)}</span>` : ""}</div></a>`).join("");
+    // Only the API's sponsored/promoted flag makes a card an ad — a demo-advertiser listing shown organically is not an ad.
+    const isAd = r => r.sponsored === true || r.sponsored === "true";
+    const cards = (b.results || []).map(r => `<a class="card${isAd(r) ? " ad" : ""}" href="${esc(r.url)}" target="_blank" rel="noopener">${isAd(r) ? '<span class="ad-label">Ad</span>' : ""}<b>${esc(r.name)}</b><p>${esc(r.description)}</p><div class="k"><span>${esc(r.kind)}</span>${r.click_incentive_atomic ? `<span class="pill g">click earns ${usdc(r.click_incentive_atomic)}</span>` : ""}</div></a>`).join("");
     // Relevance gate left nothing to show: a thin red rule only (no copy, no hidden-count). Details stay in the console.
     if (!cards) return `<div class="tool nomatch-wrap"><hr class="nomatch" aria-label="No matching results on Botiny"></div>`;
     const head = `<div class="h"><span class="pill ${b.paid ? "g" : "r"}">${b.paid ? "paid " + usdc(b.amount_atomic) : "payment failed"}</span>Best matches on Botiny for “${esc(b.query)}” ${tx}</div>`;
