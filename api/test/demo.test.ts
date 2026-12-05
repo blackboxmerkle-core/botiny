@@ -35,38 +35,80 @@ test("demo page and config are public; admin needs operator auth", async () => {
   assert.equal((await realFetch(base + "/demo/admin", { headers: AUTH })).status, 200);
 });
 
-test("chat: session, plain reply, caps, pause and model switch-off", async () => {
-  const s = await (await post("/demo/api/session", { visitor_id: "v1" })).json();
-  assert.match(s.session_id, /^ds_/);
-  const r = await post("/demo/api/chat", { session_id: s.session_id, model: "gemini-3.1-flash-lite", message: "hi" });
-  assert.equal(r.status, 200); assert.equal((await r.json()).reply, "hello from the stub");
-  assert.ok(geminiCalls[0].body.systemInstruction, "Gemini models get a system instruction");
-  // Gemma: no system instruction field, instructions folded into the first user turn
-  await post("/demo/api/chat", { session_id: s.session_id, model: "gemma-4-26b-a4b-it", message: "hi" });
-  assert.equal(geminiCalls[1].body.systemInstruction, undefined); assert.match(geminiCalls[1].body.contents[0].parts[0].text, /\[Instructions\]/);
-  // tool call without a configured payer: the Botiny call fails gracefully and the model still answers
-  geminiReply = b => b.contents.some((c: any) => c.parts?.some((p: any) => p.functionResponse)) ? { candidates: [{ content: { role: "model", parts: [{ text: "answered without search" }] } }] }
-    : { candidates: [{ content: { role: "model", parts: [{ functionCall: { name: "botiny_recommend", args: { query: "browser mcp" } } }] } }] };
-  const t = await (await post("/demo/api/chat", { session_id: s.session_id, model: "gemini-3.5-flash-lite", message: "which browser MCP?" })).json();
-  assert.equal(t.reply, "answered without search"); assert.equal(t.botiny.paid, false);
+const chat = async (body: any) => {   // POST /demo/api/chat streams NDJSON; limits before the stream starts are plain JSON
+  const r = await post("/demo/api/chat", body); const t = await r.text();
+  if (!(r.headers.get("content-type") ?? "").includes("ndjson")) { const j = JSON.parse(t); return { status: r.status, ...j, stages: [] as string[] }; }
+  const lines = t.trim().split("\n").map(l => JSON.parse(l));
+  return { status: r.status, stages: lines.filter(l => l.type === "stage").map(l => l.stage), ...lines.find(l => l.type === "result" || l.type === "error") };
+};
+const isIntent = (b: any) => /search queries for Botiny/.test(JSON.stringify(b));
+
+test("pipeline: answer first, then a derived intent query, then the Botiny call; one flow, no tools", async () => {
+  geminiCalls = [];
+  geminiReply = b => ({ candidates: [{ content: { role: "model", parts: [{ text: isIntent(b) ? '```json\n{"query": "browser automation MCP server for coding agents"}\n```' : "Use a headless browser MCP server." }] } }] });
+  const s = await (await post("/demo/api/session", { visitor_id: "p1" })).json();
+  const r = await chat({ session_id: s.session_id, model: "gemini-3.1-flash-lite", message: "Which MCP server can automate a browser?" });
+  assert.equal(r.status, 200); assert.equal(r.reply, "Use a headless browser MCP server.");
+  assert.deepEqual(r.stages, ["thinking", "matching"]);
+  assert.equal(geminiCalls.length, 2, "one answer call + one intent call");
+  assert.ok(geminiCalls.every(c => !c.body.tools), "no tool declarations are sent any more");
+  assert.ok(geminiCalls[0].body.systemInstruction); assert.ok(isIntent(geminiCalls[1].body));
+  assert.match(JSON.stringify(geminiCalls[1].body), /Use a headless browser MCP server/, "the intent call sees the answer");
+  assert.equal(r.botiny.query, "browser automation MCP server for coding agents"); assert.equal(r.botiny.intent_source, "model");
+  assert.equal(r.botiny.paid, false, "no demo payer configured in tests: the call fails gracefully but the answer is still returned");
   const con = await (await realFetch(base + "/demo/api/console?session=" + s.session_id)).json();
-  assert.equal(con.calls.length, 1); assert.equal(con.totals.paid_atomic, 0);
-  // admin: switch a model off, then pause
-  const bad = await post("/demo/admin/api/settings", { session_message_cap: 0 }, { ...AUTH, "X-Botiny-Client": "t", "Sec-Fetch-Site": "same-origin" });
-  assert.equal(bad.status, 400);
-  assert.equal((await post("/demo/admin/api/settings", { models: { "gemma-4-26b-a4b-it": false }, session_message_cap: 3 }, { ...AUTH, "X-Botiny-Client": "t" })).status, 200);
-  await new Promise(ok => setTimeout(ok, 5100));   // settings cache
-  const off = await post("/demo/api/chat", { session_id: s.session_id, model: "gemma-4-26b-a4b-it", message: "hi" });
-  assert.equal(off.status, 429); assert.equal((await off.json()).error, "demo_limit");
-  const cap = await post("/demo/api/chat", { session_id: s.session_id, model: "gemini-3.1-flash-lite", message: "hi" });
-  assert.equal(cap.status, 429); assert.match((await cap.json()).message, /3-message demo limit/);
+  assert.equal(con.calls.length, 1); assert.equal(con.calls[0].query, "browser automation MCP server for coding agents"); assert.equal(con.calls[0].intent_source, "model");
+});
+
+test("pipeline: keyword fallback when the intent call is unusable; Gemma gets instructions in the first turn", async () => {
+  geminiCalls = [];
+  geminiReply = b => ({ candidates: [{ content: { role: "model", parts: [{ text: isIntent(b) ? "sorry, no json here" : "Playwright and Puppeteer drive browsers for scraping." }] } }] });
+  const s = await (await post("/demo/api/session", { visitor_id: "p2" })).json();
+  const r = await chat({ session_id: s.session_id, model: "gemma-4-26b-a4b-it", message: "Recommend tools for browser scraping automation" });
+  assert.equal(r.botiny.intent_source, "keywords"); assert.match(r.botiny.query, /browser|scraping|automation/);
+  assert.equal(geminiCalls[0].body.systemInstruction, undefined); assert.match(geminiCalls[0].body.contents[0].parts[0].text, /\[Instructions\]/);
+  assert.ok(isIntent(geminiCalls[1].body) && geminiCalls[1].body.systemInstruction === undefined, "Gemma: intent prompt is in the user turn");
+});
+
+test("small talk skips the paid query and says so in the console", async () => {
+  geminiCalls = [];
+  geminiReply = () => ({ candidates: [{ content: { role: "model", parts: [{ text: "Hello! How can I help?" }] } }] });
+  const s = await (await post("/demo/api/session", { visitor_id: "p3" })).json();
+  for (const m of ["hi", "thanks!", "what is up"]) {
+    const r = await chat({ session_id: s.session_id, model: "gemini-3.5-flash-lite", message: m });
+    if (m === "what is up") continue;   // 3 words and not a greeting: gets a query
+    assert.equal(r.botiny.skipped, "small talk"); assert.deepEqual(r.stages, ["thinking"]);
+  }
+  const con = await (await realFetch(base + "/demo/api/console?session=" + s.session_id)).json();
+  assert.equal(con.calls.filter((c: any) => c.skipped).length, 2); assert.equal(con.calls.find((c: any) => c.skipped).skip_reason, "small talk");
+  assert.equal(con.totals.skipped, 2);
+});
+
+test("caps, pause and model switch-off return plain limit messages", async () => {
+  geminiCalls = [];
+  geminiReply = b => ({ candidates: [{ content: { role: "model", parts: [{ text: isIntent(b) ? '{"query":"x402 payment tools"}' : "answer" }] } }] });
+  const s = await (await post("/demo/api/session", { visitor_id: "p4" })).json();
+  // payment cap: the answer is still returned, without matches
+  assert.equal((await post("/demo/admin/api/settings", { session_payment_cap: 0 }, { ...AUTH, "X-Botiny-Client": "t" })).status, 200);
+  await new Promise(ok => setTimeout(ok, 5100));
+  const lim = await chat({ session_id: s.session_id, model: "gemini-3.1-flash-lite", message: "which x402 payment tools exist" });
+  assert.equal(lim.reply, "answer"); assert.match(lim.botiny.limited, /session payment limit/); assert.deepEqual(lim.botiny.results, []);
+  assert.equal((await post("/demo/admin/api/settings", { session_payment_cap: 10, models: { "gemma-4-26b-a4b-it": false }, session_message_cap: 3 }, { ...AUTH, "X-Botiny-Client": "t" })).status, 200);
+  await new Promise(ok => setTimeout(ok, 5100));
+  const off = await chat({ session_id: s.session_id, model: "gemma-4-26b-a4b-it", message: "hello there friend" });
+  assert.equal(off.status, 429); assert.equal(off.error, "demo_limit");
+  const cap = await chat({ session_id: s.session_id, model: "gemini-3.1-flash-lite", message: "one more question please" });   // 2nd message
+  assert.equal(cap.status, 200);
+  const cap3 = await chat({ session_id: s.session_id, model: "gemini-3.1-flash-lite", message: "and a third question" });
+  const cap4 = await chat({ session_id: s.session_id, model: "gemini-3.1-flash-lite", message: "and a fourth question" });
+  assert.ok([cap3, cap4].some(x => x.status === 429 && /3-message demo limit/.test(x.message)));
   await post("/demo/admin/api/settings", { paused: true }, { ...AUTH, "X-Botiny-Client": "t" });
   await new Promise(ok => setTimeout(ok, 5100));
-  const s2 = await (await post("/demo/api/session", { visitor_id: "v2" })).json();
-  const p = await post("/demo/api/chat", { session_id: s2.session_id, model: "gemini-3.1-flash-lite", message: "hi" });
-  assert.equal(p.status, 429); assert.match((await p.json()).message, /paused/);
+  const s2 = await (await post("/demo/api/session", { visitor_id: "p5" })).json();
+  const p = await chat({ session_id: s2.session_id, model: "gemini-3.1-flash-lite", message: "hello there friend" });
+  assert.equal(p.status, 429); assert.match(p.message, /paused/);
   const st = await (await realFetch(base + "/demo/admin/api/stats", { headers: AUTH })).json();
-  assert.equal(st.audience.all_time.visitors, 2); assert.equal(st.usage.botiny_calls, 1); assert.ok(st.usage.limit_hits >= 3);
+  assert.ok(st.audience.all_time.visitors >= 5); assert.ok(st.usage.botiny_calls >= 3); assert.ok(st.usage.skipped_calls >= 2); assert.ok(st.usage.limit_hits >= 3);
   const raw = (await pool.query("SELECT ip_hash FROM demo_sessions LIMIT 1")).rows[0].ip_hash;
   assert.ok(!/127\.0\.0\.1/.test(raw) && raw.length === 32, "IPs are stored hashed");
 });

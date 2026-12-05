@@ -50,3 +50,4 @@ header .sp{flex:1}header nav a{color:var(--sub);font-weight:500;margin-left:16px
 .typing{display:inline-flex;gap:4px}.typing i{width:6px;height:6px;border-radius:50%;background:var(--mute);animation:b 1s infinite}.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
 @keyframes b{0%,80%{opacity:.25}40%{opacity:1}}
 @media (max-width:900px){.wrap{grid-template-columns:1fr;height:auto}.chat{height:80vh}.side{border-left:0;border-top:1px solid var(--line)}}
+.status{font:500 12.5px Inter;color:var(--mute);margin-left:6px}

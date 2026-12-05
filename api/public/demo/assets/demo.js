@@ -16,23 +16,37 @@
   }
   function toolHtml(b) {
     if (!b) return "";
-    if (b.limited) return `<div class="tool"><div class="h">Botiny search skipped · ${esc(b.limited)}</div></div>`;
+    if (b.skipped) return `<div class="tool"><div class="h">No Botiny query: ${esc(b.skipped)}</div></div>`;
+    if (b.limited) return `<div class="tool"><div class="h">Botiny search skipped · ${esc(b.limited)}. Answer shown without matches.</div></div>`;
     const tx = b.tx ? `<a href="${explorer}/tx/${b.tx}" target="_blank" rel="noopener">tx ${short(b.tx)} ↗</a>` : "";
-    const head = `<div class="h"><span class="pill ${b.paid ? "g" : "r"}">${b.paid ? "paid " + usdc(b.amount_atomic) : "payment failed"}</span>Botiny search: “${esc(b.query)}” ${tx}</div>`;
+    const head = `<div class="h"><span class="pill ${b.paid ? "g" : "r"}">${b.paid ? "paid " + usdc(b.amount_atomic) : "payment failed"}</span>Best matches on Botiny for “${esc(b.query)}” ${tx}</div>`;
     const cards = (b.results || []).map(r => `<a class="card${r.sponsored ? " ad" : ""}" href="${esc(r.url)}" target="_blank" rel="noopener">${r.sponsored ? '<span class="ad-label">Ad</span>' : ""}<b>${esc(r.name)}</b><p>${esc(r.description)}</p><div class="k"><span>${esc(r.kind)}</span>${r.click_incentive_atomic ? `<span class="pill g">click earns ${usdc(r.click_incentive_atomic)}</span>` : ""}</div></a>`).join("");
     return `<div class="tool">${head}<div class="cards">${cards || '<span class="sub">No results.</span>'}</div></div>`;
+  }
+  const STAGES = { thinking: "Thinking…", matching: "Finding the best matches on Botiny…" };
+  // POST /demo/api/chat streams NDJSON: {type:"stage"} progress lines, then one {type:"result"} (or {type:"error"}).
+  async function chatStream(body, onStage) {
+    const r = await fetch("/demo/api/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    if (!(r.headers.get("content-type") || "").includes("ndjson")) return { ok: false, status: r.status, j: await r.json().catch(() => ({})) };
+    const rd = r.body.getReader(), dec = new TextDecoder(); let buf = "", last = null;
+    for (;;) {
+      const { done, value } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true });
+      let i; while ((i = buf.indexOf("\n")) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line) continue; const o = JSON.parse(line); if (o.type === "stage") onStage(o.stage); else last = o; }
+    }
+    return last?.type === "result" ? { ok: true, status: 200, j: last } : { ok: false, status: 502, j: { message: last?.message } };
   }
   async function send(text) {
     if (busy || !text.trim()) return;
     if (!model) { note("Pick a model first."); return; }
     if (!session && !(await newSession())) return;
     busy = true; $("#send").disabled = true; $("#sugg").style.display = "none";
-    add("u", esc(text)); const wait = add("a", `<span class="who">${esc(cfg.models.find(m => m.id === model)?.label)}</span><span class="typing"><i></i><i></i><i></i></span>`);
+    const label = esc(cfg.models.find(m => m.id === model)?.label);
+    add("u", esc(text)); const wait = add("a", `<span class="who">${label}</span><span class="typing"><i></i><i></i><i></i></span> <span class="status">${STAGES.thinking}</span>`);
     try {
-      const r = await api("/demo/api/chat", { method: "POST", body: JSON.stringify({ session_id: session, model, message: text, history: hist }) });
+      const r = await chatStream({ session_id: session, model, message: text, history: hist }, st => { const e = wait.querySelector(".status"); if (e) e.textContent = STAGES[st] || ""; });
       if (r.status === 400 && r.j.error === "no_session") { session = null; sessionStorage.removeItem("botinyDemoSession"); wait.remove(); note(r.j.message); return; }
       if (!r.ok) { wait.remove(); note(r.j.message || "Something went wrong. Please try again."); return; }
-      wait.innerHTML = `<span class="who">${esc(cfg.models.find(m => m.id === model)?.label)}</span>${md(r.j.reply)}${toolHtml(r.j.botiny)}`;
+      wait.innerHTML = `<span class="who">${label}</span>${md(r.j.reply)}${toolHtml(r.j.botiny)}`;
       hist.push({ role: "user", text }, { role: "model", text: r.j.reply }); hist = hist.slice(-12);
       refresh();
     } catch { wait.remove(); note("Network error. Please try again."); }
@@ -42,17 +56,18 @@
     if (!session) return;
     const r = await api("/demo/api/console?session=" + encodeURIComponent(session)); if (!r.ok) return;
     const t = r.j.totals, c = r.j.calls;
-    $("#k-paid").textContent = usdc(t.paid_atomic); $("#k-calls").textContent = `${t.settled} settled of ${t.calls} queries`;
+    $("#k-paid").textContent = usdc(t.paid_atomic); $("#k-calls").textContent = `${t.settled} settled of ${t.calls} queries${t.skipped ? ` · ${t.skipped} skipped` : ""}`;
     $("#k-earned").textContent = usdc(t.earned_atomic); $("#k-offered").textContent = t.offered_atomic ? `up to ${usdc(t.offered_atomic)} on offer` : "incentives on clicks";
     $("#k-spend").textContent = usdc(t.advertiser_spend_atomic);
     $("#k-spons").textContent = c.reduce((a, x) => a + x.sponsored, 0); $("#k-clicks").textContent = c.reduce((a, x) => a + x.clicks, 0) + " clicks on tracked links";
-    $("#events").innerHTML = c.length ? c.slice().reverse().map(x => `<div class="ev"><div class="t"><q>${esc(x.query)}</q><span class="pill ${x.payment_status === "settled" ? "g" : x.payment_status ? "y" : "r"}">${esc(x.payment_status || "not paid")}</span></div>
+    $("#events").innerHTML = c.length ? c.slice().reverse().map(x => x.skipped ? `<div class="ev"><div class="t"><q>no query: ${esc(x.skip_reason || "small talk")}</q><span class="pill">skipped</span></div><div class="row"><span>${esc(x.model)}</span><span class="mono">nothing paid</span></div></div>` : `<div class="ev"><div class="t"><q>${esc(x.query)}</q><span class="pill ${x.payment_status === "settled" ? "g" : x.payment_status ? "y" : "r"}">${esc(x.payment_status || "not paid")}</span></div>
+      <div class="row"><span>Derived query</span><span class="mono">${x.intent_source === "model" ? "by the model" : "by keywords"}</span></div>
       <div class="row"><span>Paid</span><span class="mono">${usdc(x.price_atomic)}</span></div>
       <div class="row"><span>Advertiser spend</span><span class="mono">${usdc(x.advertiser_spend_atomic)}</span></div>
       <div class="row"><span>Chat earned</span><span class="mono">${usdc(x.earned_atomic)}${x.clicks ? ` · ${x.clicks} click${x.clicks > 1 ? "s" : ""}` : ""}</span></div>
       <div class="row"><span>${esc(x.model)}</span><span>${x.tx_url ? `<a class="mono" href="${x.tx_url}" target="_blank" rel="noopener">${short(x.settle_tx)} ↗</a>` : '<span class="mono">no tx</span>'}</span></div>
       <div class="row"><span>Request</span><a class="mono" href="/v1/requests/${esc(x.request_id)}/replay" target="_blank" rel="noopener">replay ${esc(String(x.request_id).slice(4, 12))} ↗</a></div></div>`).join("")
-      : '<div class="empty">No Botiny calls yet. Ask for a tool recommendation.</div>';
+      : '<div class="empty">No Botiny calls yet. Send a message.</div>';
   }
   function wallets() {
     const w = (label, a) => a ? `<div class="row"><span>${label}</span><a class="mono" href="${explorer}/address/${a}" target="_blank" rel="noopener">${short(a)} ↗</a></div>` : "";
@@ -66,7 +81,7 @@
     $("#f").onsubmit = e => { e.preventDefault(); const v = $("#t").value; $("#t").value = ""; send(v); };
     $("#t").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#f").requestSubmit(); } };
     $("#sugg").querySelectorAll("button").forEach(b => b.onclick = () => send(b.textContent));
-    $("#new").onclick = async () => { hist = []; session = null; sessionStorage.removeItem("botinyDemoSession"); $("#log").querySelectorAll(".msg:not(:first-child)").forEach(n => n.remove()); $("#sugg").style.display = ""; await refresh(); $("#events").innerHTML = '<div class="empty">No Botiny calls yet. Ask for a tool recommendation.</div>'; ["#k-paid", "#k-earned", "#k-spend"].forEach(s => $(s).textContent = "0 USDC"); };
+    $("#new").onclick = async () => { hist = []; session = null; sessionStorage.removeItem("botinyDemoSession"); $("#log").querySelectorAll(".msg:not(:first-child)").forEach(n => n.remove()); $("#sugg").style.display = ""; await refresh(); $("#events").innerHTML = '<div class="empty">No Botiny calls yet. Send a message.</div>'; ["#k-paid", "#k-earned", "#k-spend"].forEach(s => $(s).textContent = "0 USDC"); };
     refresh(); setInterval(refresh, 4000);
   }
   init();

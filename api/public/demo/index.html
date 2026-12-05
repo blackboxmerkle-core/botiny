@@ -9,7 +9,7 @@
 <div class="wrap">
  <section class="chat">
   <div class="bar"><b style="font-size:13px;color:var(--sub)">Model</b><div class="models" id="models"></div><span style="flex:1"></span><button class="ghost" id="new">New chat</button></div>
-  <div class="log" id="log"><div class="msg a"><span class="who">Botiny Demo Chat</span>Hi! Ask me for a tool, an API or an MCP server for something you're building. When a recommendation helps, I'll search Botiny: that's a real pay-per-query x402 payment on the Base Sepolia testnet, and you can watch it settle in the console on the right.</div></div>
+  <div class="log" id="log"><div class="msg a"><span class="who">Botiny Demo Chat</span>Hi! Ask me for a tool, an API or an MCP server for something you're building. After each answer I turn it into a search query and pay Botiny for the best matches to show underneath (paid placements are marked Ad). That's a real pay-per-query x402 payment on the Base Sepolia testnet, and you can watch it settle in the console on the right.</div></div>
   <div class="sugg" id="sugg"><button>Which MCP server can automate a browser for my coding agent?</button><button>I need a pay-per-call API to search agent services via x402</button><button>Best tool to manage GitHub issues from an agent?</button></div>
   <form class="compose" id="f"><textarea id="t" placeholder="Ask for a tool, API or MCP server…" maxlength="1500"></textarea><button class="btn" id="send">Send</button></form>
  </section>
@@ -22,7 +22,7 @@
    <div class="kpi"><span>Sponsored shown</span><b id="k-spons">0</b><small id="k-clicks">0 clicks</small></div>
   </div>
   <div class="lbl">Wallets</div><div id="wallets"></div>
-  <div class="lbl">Botiny calls</div><div id="events"><div class="empty">No Botiny calls yet. Ask for a tool recommendation.</div></div>
+  <div class="lbl">Botiny calls</div><div id="events"><div class="empty">No Botiny calls yet. Send a message.</div></div>
   <div class="lbl">How the numbers work</div>
   <p class="sub" style="margin:0">Each search is a real x402 payment from the demo agent wallet, settled on Base Sepolia. <b>Chat earned</b> is what Botiny's incentive ledger credits to the app's agent when someone clicks a tracked result. It's held first and then vests. <b>Advertisers spent</b> is the sponsored-impression and incentive-escrow debits from their prepaid balance, for this chat's queries. Testnet only: no real money moves.</p>
  </aside>

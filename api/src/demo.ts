@@ -142,18 +142,15 @@ async function botinyRecommend(query: string, sessionId: string) {
 }
 
 // ---------- Gemini ----------
-const SYSTEM = `You are the assistant inside "Botiny Demo Chat", a demo app made by ${PROVIDER.name}. Be friendly, concise and useful.
-You have one tool, botiny_recommend, which searches Botiny: a live catalogue of agent services (MCP servers, x402 pay-per-call APIs, developer tools, data APIs).
-Call it whenever the user wants a tool, API, service, MCP server, library or product recommendation, or asks how to get something done with software or agents.
-Each call is a real paid testnet query, so call it at most once per user message, and don't call it for small talk.
-After a tool result, recommend the most relevant results by name, say briefly why each fits, and mention if a result is sponsored. Don't paste URLs; the app shows clickable result cards.
+const SYSTEM = `You are the assistant inside "Botiny Demo Chat", a demo app made by ${PROVIDER.name}. Be friendly, concise and useful, and answer the user's message directly.
+After your answer the app automatically shows matching tools, APIs and services from Botiny (some are paid placements marked "Ad"). Don't mention that step, don't promise specific results and don't paste URLs.
 This is a testnet demo: no real money moves.`;
-const TOOL = { functionDeclarations: [{ name: "botiny_recommend", description: "Search the Botiny catalogue of agent services (MCP servers, x402 pay-per-call APIs, developer and data tools). Use whenever a tool, API, service or product recommendation would help the user.",
-  parameters: { type: "object", properties: { query: { type: "string", description: "What the user needs, as a short search query" } }, required: ["query"] } }] };
-async function gemini(model: string, contents: any[], withSystem: boolean) {
+const INTENT_PROMPT = `You write search queries for Botiny, a catalogue of agent services (MCP servers, x402 pay-per-call APIs, developer tools, data APIs).
+Given a user's message and the assistant's answer, reply with ONLY a JSON object {"query": "..."} where query is one short line (3 to 12 words) describing the kind of tool, API, service or product that would best help this user next. No prose, no code fences.`;
+async function gemini(model: string, contents: any[], system: string | null, maxTokens = 1024) {
   const key = process.env.GEMINI_API_KEY; if (!key) throw new Error("GEMINI_API_KEY not set");
-  const body: any = { contents, tools: [TOOL], generationConfig: { temperature: 0.6, maxOutputTokens: 1024 } };
-  if (withSystem) body.systemInstruction = { parts: [{ text: SYSTEM }] };
+  const body: any = { contents, generationConfig: { temperature: 0.6, maxOutputTokens: maxTokens } };
+  if (system) body.systemInstruction = { parts: [{ text: system }] };
   for (let attempt = 0; attempt < 2; attempt++) {
     const r = await fetch(`${GEMINI}/${model}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body), signal: AbortSignal.timeout(45_000) });
     const j: any = await r.json().catch(() => ({}));
@@ -163,6 +160,34 @@ async function gemini(model: string, contents: any[], withSystem: boolean) {
   }
 }
 const textOf = (c: any) => (c?.parts ?? []).filter((p: any) => p.text && !p.thought).map((p: any) => p.text).join("").trim();
+
+// ---------- pipeline helpers ----------
+const GREETING = /^(hi|hello|hey|yo|hola|howdy|thanks|thank you|thx|ok|okay|cool|nice|great|bye|goodbye|good (morning|evening|afternoon)|how are you|what'?s up|sup)\b[\s!.?,]*$/i;
+/** Trivial messages (greetings, thanks, under 3 words) skip the paid Botiny query so caps are not burned. */
+export const isSmallTalk = (m: string) => GREETING.test(m.trim()) || m.trim().split(/\s+/).filter(Boolean).length < 3;
+const STOP = new Set("a an and are as at be but by can do does for from get give has have how i if in into is it its just like make me my need of on or our please should so some tell that the their them then there these they this to up us use using want was we what when where which who why will with would you your about answer also any been being could each than too very more most other such only own same few both here".split(" "));
+/** Fallback intent: the most frequent meaningful words of the user's message (weighted double) and the answer. */
+export function keywordQuery(msg: string, answer: string) {
+  const score = new Map<string, number>();
+  const add = (t: string, w: number) => { for (const x of t.toLowerCase().replace(/[^a-z0-9+#.\- ]+/g, " ").split(/\s+/)) { const w2 = x.replace(/^[.\-]+|[.\-]+$/g, ""); if (w2.length > 2 && !STOP.has(w2)) score.set(w2, (score.get(w2) ?? 0) + w); } };
+  add(msg, 3); add(answer.slice(0, 1200), 1);
+  return [...score.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(e => e[0]).join(" ") || msg.slice(0, 80);
+}
+/** One-line search intent from a second small call on the same model; keyword extraction when that fails or is unusable. */
+async function deriveQuery(model: string, msg: string, answer: string, sys: boolean, callAllowed: boolean, onCall: () => Promise<void>): Promise<{ query: string; source: "model" | "keywords" }> {
+  if (callAllowed) {
+    try {
+      await onCall();
+      const input = `User message:\n${msg.slice(0, 600)}\n\nAssistant answer:\n${answer.slice(0, 1500)}`;
+      const contents = [{ role: "user", parts: [{ text: sys ? input : `${INTENT_PROMPT}\n\n${input}` }] }];
+      const j = await gemini(model, contents, sys ? INTENT_PROMPT : null, 120);
+      const t = textOf(j?.candidates?.[0]?.content); const m = /\{[\s\S]*?\}/.exec(t);
+      const qy = String(JSON.parse(m ? m[0] : t)?.query ?? "").replace(/\s+/g, " ").trim().slice(0, 140);
+      if (qy.split(" ").length >= 2) return { query: qy, source: "model" };
+    } catch { /* fall through to keywords */ }
+  }
+  return { query: keywordQuery(msg, answer), source: "keywords" };
+}
 
 // ---------- router ----------
 export function demoRouter() {
@@ -215,39 +240,49 @@ export function demoRouter() {
       await event({ kind: "message", session_id: sid, ip_hash: ipH, model, detail: { chars: msg.length } });
 
       const sys = MODELS[model].system;
+      // One fixed pipeline per message (NDJSON stream so the UI can show progress): 1) the model answers, 2) a second small call derives a
+      // one-line Botiny search intent from the answer, 3) the server pays the x402 query from the provider wallet, 4) answer + results return together.
+      res.status(200).set({ "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store, no-transform", "x-accel-buffering": "no" });
+      const send = (o: any) => { res.write(JSON.stringify(o) + "\n"); (res as any).flush?.(); };
+      send({ type: "stage", stage: "thinking" });
       const contents: any[] = hist.filter((h: any) => h && typeof h.text === "string" && (h.role === "user" || h.role === "model"))
         .map((h: any) => ({ role: h.role, parts: [{ text: String(h.text).slice(0, 2000) }] }));
       contents.push({ role: "user", parts: [{ text: msg }] });
       if (!sys) contents[0] = { role: "user", parts: [{ text: `[Instructions]\n${SYSTEM}\n[/Instructions]\n\n` + contents[0].parts[0].text }] };
-      await event({ kind: "llm_call", session_id: sid, ip_hash: ipH, model });
-      const first = await gemini(model, contents, sys);
-      const cand = first?.candidates?.[0]?.content;
-      const fc = (cand?.parts ?? []).find((p: any) => p.functionCall)?.functionCall;
-      if (!fc) return res.json({ reply: textOf(cand) || "(no reply)", botiny: null });
+      await event({ kind: "llm_call", session_id: sid, ip_hash: ipH, model, detail: { step: "answer" } });
+      const first = await gemini(model, contents, sys ? SYSTEM : null);
+      const reply = textOf(first?.candidates?.[0]?.content) || "Sorry, I couldn't come up with an answer to that.";
 
-      const query = String(fc.args?.query ?? msg).slice(0, 300);
-      let tool: any, call: any = null;
-      const payCap = await capCheck("payment", s, (await q(`SELECT * FROM demo_sessions WHERE session_id=$1`, [sid]))[0], ipH);
-      if (payCap) { await event({ kind: "limit", session_id: sid, ip_hash: ipH, model, detail: { what: "payment_cap", reason: payCap } }); tool = { error: `Botiny search unavailable: ${payCap}. Answer from general knowledge and say the demo's search limit was reached.` }; }
-      else {
-        try { call = await botinyRecommend(query, sid); }
-        catch (e: any) { call = { status: 0, paid: false, error: String(e?.message ?? e).slice(0, 200), results: [] }; }
-        await event({ kind: "botiny_call", session_id: sid, ip_hash: ipH, model, request_id: call.request_id, amount_atomic: call.paid ? call.amount_atomic : 0,
-          detail: { query, paid: call.paid, status: call.status, tx: call.tx, error: call.error, results: call.results.length, sponsored: call.results.filter((x: any) => x.sponsored).length } });
-        if (call.paid) await q(`UPDATE demo_sessions SET payments=payments+1 WHERE session_id=$1`, [sid]);
-        tool = call.status === 200 ? { results: call.results.map((x: any) => ({ rank: x.rank, name: x.name, description: x.description, kind: x.kind, sponsored: x.sponsored })) }
-          : { error: "Botiny search failed; answer from general knowledge." };
+      if (isSmallTalk(msg)) {   // no paid query for greetings / very short messages
+        await event({ kind: "botiny_call", session_id: sid, ip_hash: ipH, model, amount_atomic: 0, detail: { skipped: true, reason: "small talk", paid: false } });
+        send({ type: "result", reply, botiny: { skipped: "small talk", query: null, results: [] } });
+        return void res.end();
       }
-      contents.push(cand);
-      contents.push({ role: "user", parts: [{ functionResponse: { name: "botiny_recommend", id: fc.id, response: tool } }] });
-      await event({ kind: "llm_call", session_id: sid, ip_hash: ipH, model });
-      const second = await gemini(model, contents, sys);
-      const reply = textOf(second?.candidates?.[0]?.content) || (call?.results?.length ? "Here's what Botiny found:" : "Sorry, I couldn't find anything useful.");
-      res.json({ reply, botiny: call ? { query, request_id: call.request_id, paid: call.paid, amount_atomic: call.amount_atomic, tx: call.tx, results: call.results, error: call.status === 200 ? null : call.error }
-        : { query, limited: payCap } });
+      send({ type: "stage", stage: "matching" });
+      const llmToday = Number((await q(`SELECT count(*) n FROM demo_events WHERE kind='llm_call' AND at >= ${today}`))[0].n);
+      const { query, source } = await deriveQuery(model, msg, reply, sys, llmToday < s.daily_llm_call_cap,
+        () => event({ kind: "llm_call", session_id: sid, ip_hash: ipH, model, detail: { step: "intent" } }));
+      let call: any = null;
+      const payCap = await capCheck("payment", s, (await q(`SELECT * FROM demo_sessions WHERE session_id=$1`, [sid]))[0], ipH);
+      if (payCap) {
+        await event({ kind: "limit", session_id: sid, ip_hash: ipH, model, detail: { what: "payment_cap", reason: payCap, query } });
+        send({ type: "result", reply, botiny: { query, intent_source: source, limited: payCap, results: [] } });
+        return void res.end();
+      }
+      try { call = await botinyRecommend(query, sid); }
+      catch (e: any) { call = { status: 0, paid: false, error: String(e?.message ?? e).slice(0, 200), results: [] }; }
+      await event({ kind: "botiny_call", session_id: sid, ip_hash: ipH, model, request_id: call.request_id, amount_atomic: call.paid ? call.amount_atomic : 0,
+        detail: { query, intent_source: source, paid: call.paid, status: call.status, tx: call.tx, error: call.error, results: call.results.length, sponsored: call.results.filter((x: any) => x.sponsored).length } });
+      if (call.paid) await q(`UPDATE demo_sessions SET payments=payments+1 WHERE session_id=$1`, [sid]);
+      const results = [...call.results.filter((x: any) => x.sponsored), ...call.results.filter((x: any) => !x.sponsored)];   // ads first, then organic
+      send({ type: "result", reply, botiny: { query, intent_source: source, request_id: call.request_id, paid: call.paid, amount_atomic: call.amount_atomic, tx: call.tx, results,
+        error: call.status === 200 ? null : call.error } });
+      res.end();
     } catch (e: any) {
       await event({ kind: "error", session_id: sid || null, ip_hash: ipH, model, detail: { error: String(e?.message ?? e).slice(0, 300) } });
-      if (e?.upstream) return res.status(502).json({ error: "model_error", message: e.upstream === 429 ? "The free model quota is busy right now. Try again in a minute or pick another model." : "The model didn't answer. Try again or pick another model." });
+      const message = e?.upstream ? (e.upstream === 429 ? "The free model quota is busy right now. Try again in a minute or pick another model." : "The model didn't answer. Try again or pick another model.") : "Something went wrong. Please try again.";
+      if (res.headersSent) { res.write(JSON.stringify({ type: "error", message }) + "\n"); return void res.end(); }
+      if (e?.upstream) return res.status(502).json({ error: "model_error", message });
       next(e);
     }
   });
@@ -273,7 +308,7 @@ export function demoRouter() {
 
 export async function sessionConsole(sid: string) {
   if (!/^ds_[0-9a-f-]{36}$/.test(sid)) return { calls: [], totals: { paid_atomic: 0, earned_atomic: 0, advertiser_spend_atomic: 0 } };
-  const calls = await q(`SELECT e.at, e.model, e.request_id, e.amount_atomic, e.detail->>'query' AS query, (e.detail->>'paid')::boolean AS paid,
+  const calls = await q(`SELECT e.at, e.model, e.request_id, e.amount_atomic, e.detail->>'query' AS query, e.detail->>'intent_source' AS intent_source, COALESCE((e.detail->>'skipped')::boolean,false) AS skipped, e.detail->>'reason' AS skip_reason, (e.detail->>'paid')::boolean AS paid,
       r.payment_status, r.settle_tx, r.payment_amount_atomic::bigint AS price_atomic,
       (SELECT COALESCE(-SUM(b.delta_atomic),0) FROM balance_ledger b WHERE b.request_id=e.request_id AND b.kind IN ('impression_debit','incentive_escrow','impression_refund','incentive_escrow_void'))::bigint AS advertiser_spend_atomic,
       (SELECT COUNT(*) FROM impressions i WHERE i.request_id=e.request_id AND i.sponsored)::int AS sponsored,
@@ -285,7 +320,7 @@ export async function sessionConsole(sid: string) {
   const n = (k: string) => calls.reduce((a: number, c: any) => a + (c.payment_status === "settled" || k !== "paid" ? Number(c[k === "paid" ? "price_atomic" : k] ?? 0) : 0), 0);
   return { calls: calls.map((c: any) => ({ ...c, amount_atomic: Number(c.amount_atomic ?? 0), price_atomic: Number(c.price_atomic ?? 0), advertiser_spend_atomic: Number(c.advertiser_spend_atomic),
       earned_atomic: Number(c.earned_atomic), offered_atomic: Number(c.offered_atomic), tx_url: c.settle_tx ? `https://sepolia.basescan.org/tx/${c.settle_tx}` : null })),
-    totals: { paid_atomic: n("paid"), earned_atomic: n("earned_atomic"), offered_atomic: n("offered_atomic"), advertiser_spend_atomic: n("advertiser_spend_atomic"), calls: calls.length,
+    totals: { paid_atomic: n("paid"), earned_atomic: n("earned_atomic"), offered_atomic: n("offered_atomic"), advertiser_spend_atomic: n("advertiser_spend_atomic"), calls: calls.filter((c: any) => !c.skipped).length, skipped: calls.filter((c: any) => c.skipped).length,
       settled: calls.filter((c: any) => c.payment_status === "settled").length } };
 }
 
@@ -295,7 +330,7 @@ export async function adminStats() {
   const audience: any = {};
   for (const [k, since] of Object.entries(windows)) audience[k] = await one(`SELECT COUNT(DISTINCT visitor_hash)::int visitors, COUNT(DISTINCT ip_hash)::int networks, COUNT(*)::int sessions,
       COUNT(*) FILTER (WHERE messages > 0)::int chats_started, COALESCE(SUM(messages),0)::int messages FROM demo_sessions WHERE last_seen >= ${since}`);
-  const usage = await one(`SELECT COUNT(*) FILTER (WHERE kind='botiny_call')::int botiny_calls, COUNT(*) FILTER (WHERE kind='botiny_call' AND (detail->>'paid')::boolean)::int payments,
+  const usage = await one(`SELECT COUNT(*) FILTER (WHERE kind='botiny_call' AND NOT COALESCE((detail->>'skipped')::boolean,false))::int botiny_calls, COUNT(*) FILTER (WHERE kind='botiny_call' AND COALESCE((detail->>'skipped')::boolean,false))::int skipped_calls, COUNT(*) FILTER (WHERE kind='botiny_call' AND (detail->>'paid')::boolean)::int payments,
       COALESCE(SUM(amount_atomic) FILTER (WHERE kind='botiny_call' AND (detail->>'paid')::boolean),0)::bigint usdc_spent_atomic,
       COUNT(*) FILTER (WHERE kind='llm_call')::int llm_calls, COUNT(*) FILTER (WHERE kind='limit')::int limit_hits, COUNT(*) FILTER (WHERE kind='error')::int errors FROM demo_events`);
   const usageToday = await one(`SELECT COUNT(*) FILTER (WHERE kind='llm_call')::int llm_calls, COALESCE(SUM(amount_atomic) FILTER (WHERE kind='botiny_call' AND (detail->>'paid')::boolean),0)::bigint usdc_spent_atomic,
@@ -305,7 +340,7 @@ export async function adminStats() {
       (SELECT COALESCE(-SUM(b.delta_atomic),0) FROM balance_ledger b WHERE b.request_id IN (SELECT request_id FROM r) AND b.kind IN ('impression_debit','incentive_escrow','impression_refund','incentive_escrow_void'))::bigint advertiser_spend_atomic,
       (SELECT COUNT(*) FROM requests q WHERE q.request_id IN (SELECT request_id FROM r) AND q.payment_status='settled')::int settled,
       (SELECT COUNT(*) FROM clicks c WHERE c.set_id IN (SELECT request_id FROM r))::int clicks`);
-  const perModel = await q(`SELECT model, COUNT(*) FILTER (WHERE kind='message')::int messages, COUNT(*) FILTER (WHERE kind='botiny_call')::int botiny_calls,
+  const perModel = await q(`SELECT model, COUNT(*) FILTER (WHERE kind='message')::int messages, COUNT(*) FILTER (WHERE kind='botiny_call' AND NOT COALESCE((detail->>'skipped')::boolean,false))::int botiny_calls, COUNT(*) FILTER (WHERE kind='botiny_call' AND COALESCE((detail->>'skipped')::boolean,false))::int skipped_calls,
       COUNT(*) FILTER (WHERE kind='error')::int errors FROM demo_events WHERE model IS NOT NULL GROUP BY 1 ORDER BY 2 DESC`);
   const daily = await q(`SELECT to_char(d, 'YYYY-MM-DD') AS day,
       (SELECT COUNT(DISTINCT visitor_hash) FROM demo_sessions s WHERE (s.created_at AT TIME ZONE 'Europe/London')::date = d)::int visitors,
@@ -315,7 +350,7 @@ export async function adminStats() {
   const sessions = await q(`SELECT session_id, left(visitor_hash, 8) visitor, model, messages, payments, created_at, last_seen,
       (SELECT COALESCE(SUM(amount_atomic),0) FROM demo_events e WHERE e.session_id=s.session_id AND e.kind='botiny_call' AND (e.detail->>'paid')::boolean)::bigint spent_atomic
     FROM demo_sessions s ORDER BY last_seen DESC LIMIT 25`);
-  const problems = await q(`SELECT at, kind, model, left(session_id, 11) session, detail FROM demo_events WHERE kind IN ('error','limit') OR (kind='botiny_call' AND NOT (detail->>'paid')::boolean) ORDER BY at DESC LIMIT 25`);
+  const problems = await q(`SELECT at, kind, model, left(session_id, 11) session, detail FROM demo_events WHERE kind IN ('error','limit') OR (kind='botiny_call' AND NOT (detail->>'paid')::boolean AND NOT COALESCE((detail->>'skipped')::boolean,false)) ORDER BY at DESC LIMIT 25`);
   const { s } = await demoSettings();
   return { audience, usage: { ...usage, usdc_spent_atomic: Number(usage.usdc_spent_atomic) }, today: { ...usageToday, usdc_spent_atomic: Number(usageToday.usdc_spent_atomic) },
     money: { ...money, provider_earned_atomic: Number(money.provider_earned_atomic), advertiser_spend_atomic: Number(money.advertiser_spend_atomic) },
