@@ -18,7 +18,8 @@ const base = (process.env.DEMO_URL ?? "https://preview.botiny.blackboxmerkle.xyz
     const [tab] = await Promise.all([ctx.waitForEvent("page", { timeout: 20_000 }).catch(() => null), card.click()]);
     if (tab) { await tab.waitForLoadState("domcontentloaded", { timeout: 20_000 }).catch(() => {}); console.log("clicked ->", tab.url().slice(0, 80)); await tab.close(); }
   }
-  await p.waitForTimeout(noMatch ? 4000 : 9000);
+  await p.locator(noMatch ? "hr.nomatch" : ".tool").first().scrollIntoViewIfNeeded();
+  await p.waitForTimeout(noMatch ? 2500 : 9000);
   await p.screenshot({ path: `${out}/${process.env.OUT_FILE ?? "demo-chat.png"}`, fullPage: false });
   console.log("console", await p.locator(".kpis").innerText());
   if (process.env.DASHBOARD_PASSWORD) {
