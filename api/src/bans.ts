@@ -35,7 +35,7 @@ export async function revokeBan(id: number, actor: string) {
   return r;
 }
 export const activeBans = () => q("SELECT * FROM bans WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())");
-/** Client IP = Express req.ip with `trust proxy` = loopback only (set in createApp). X-Forwarded-For is honoured only
+/** Client IP = Express req.ip with `trust proxy` = loopback (or TRUST_PROXY, e.g. the Caddy hop on the compose network; set in createApp). X-Forwarded-For is honoured only
  *  when the TCP peer is loopback (ngrok's local agent); a direct non-loopback peer's XFF is ignored. Used for bans,
  *  rate limits and click IPs alike. */
 export function clientIp(req: express.Request) {

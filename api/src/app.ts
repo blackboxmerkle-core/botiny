@@ -118,7 +118,10 @@ export async function creditPay(wallet: string, price: bigint, request_id: strin
 
 export function createApp() {
   const app = express();
-  app.set("trust proxy", "loopback");   // only ngrok's local agent (loopback) may set X-Forwarded-For; see bans.clientIp
+  // Default: only ngrok's local agent (loopback) may set X-Forwarded-For. Behind Caddy on the compose network set
+  // TRUST_PROXY="loopback, uniquelocal" so the Caddy hop is trusted (8402 is not published, so only Caddy can reach it);
+  // without it every visitor shares Caddy's IP for bans, rate limits and the demo's per-IP caps. See bans.clientIp.
+  app.set("trust proxy", process.env.TRUST_PROXY || "loopback");
   app.disable("x-powered-by");
   app.use(express.json({ limit: "64kb", verify: (req: any, _res, buf) => { req.rawBody = buf.toString("utf8"); } }));
   app.use(apiLogger());

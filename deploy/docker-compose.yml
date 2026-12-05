@@ -30,6 +30,7 @@ services:
       PORT: "8402"
       NODE_ENV: production
       PORTAL_APP_DIR: /app/portal-app
+      TRUST_PROXY: "loopback, uniquelocal"   # trust the Caddy hop (8402 is not published), so req.ip is the real visitor
     command: ["npx", "tsx", "src/server.ts"]
     depends_on:
       postgres:
