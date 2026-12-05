@@ -21,7 +21,8 @@
     const tx = b.tx ? `<a href="${explorer}/tx/${b.tx}" target="_blank" rel="noopener">tx ${short(b.tx)} ↗</a>` : "";
     const head = `<div class="h"><span class="pill ${b.paid ? "g" : "r"}">${b.paid ? "paid " + usdc(b.amount_atomic) : "payment failed"}</span>Best matches on Botiny for “${esc(b.query)}” ${tx}</div>`;
     const cards = (b.results || []).map(r => `<a class="card${r.sponsored ? " ad" : ""}" href="${esc(r.url)}" target="_blank" rel="noopener">${r.sponsored ? '<span class="ad-label">Ad</span>' : ""}<b>${esc(r.name)}</b><p>${esc(r.description)}</p><div class="k"><span>${esc(r.kind)}</span>${r.click_incentive_atomic ? `<span class="pill g">click earns ${usdc(r.click_incentive_atomic)}</span>` : ""}</div></a>`).join("");
-    return `<div class="tool">${head}<div class="cards">${cards || '<span class="sub">No results.</span>'}</div></div>`;
+    const note = b.hidden ? `<span class="sub">${b.hidden} off-topic result${b.hidden > 1 ? "s" : ""} hidden.</span>` : "";
+    return `<div class="tool">${head}<div class="cards">${cards || '<span class="sub">No close matches on Botiny for this topic, so no ads are shown.</span>'}</div>${cards ? note : ""}</div>`;
   }
   const STAGES = { thinking: "Thinking…", matching: "Finding the best matches on Botiny…" };
   // POST /demo/api/chat streams NDJSON: {type:"stage"} progress lines, then one {type:"result"} (or {type:"error"}).
@@ -61,7 +62,7 @@
     $("#k-spend").textContent = usdc(t.advertiser_spend_atomic);
     $("#k-spons").textContent = c.reduce((a, x) => a + x.sponsored, 0); $("#k-clicks").textContent = c.reduce((a, x) => a + x.clicks, 0) + " clicks on tracked links";
     $("#events").innerHTML = c.length ? c.slice().reverse().map(x => x.skipped ? `<div class="ev"><div class="t"><q>no query: ${esc(x.skip_reason || "small talk")}</q><span class="pill">skipped</span></div><div class="row"><span>${esc(x.model)}</span><span class="mono">nothing paid</span></div></div>` : `<div class="ev"><div class="t"><q>${esc(x.query)}</q><span class="pill ${x.payment_status === "settled" ? "g" : x.payment_status ? "y" : "r"}">${esc(x.payment_status || "not paid")}</span></div>
-      <div class="row"><span>Derived query</span><span class="mono">${x.intent_source === "model" ? "by the model" : "by keywords"}</span></div>
+      <div class="row"><span>Derived query</span><span class="mono">${x.intent_source === "model" ? "by the model" : "by keywords"}${x.category ? " · " + esc(x.category) : ""}</span></div>${x.hidden ? `<div class="row"><span>Off-topic hidden</span><span class="mono">${x.hidden}</span></div>` : ""}
       <div class="row"><span>Paid</span><span class="mono">${usdc(x.price_atomic)}</span></div>
       <div class="row"><span>Advertiser spend</span><span class="mono">${usdc(x.advertiser_spend_atomic)}</span></div>
       <div class="row"><span>Chat earned</span><span class="mono">${usdc(x.earned_atomic)}${x.clicks ? ` · ${x.clicks} click${x.clicks > 1 ? "s" : ""}` : ""}</span></div>

@@ -21,6 +21,8 @@ rsync -az --delete website/public/ botiny@77.216.191.89:~/botiny/website/public/
 # deploy/ holds the Dockerfile, compose file, Caddyfile and .dockerignore (stored as dockerignore)
 scp deploy/Dockerfile deploy/docker-compose.yml deploy/Caddyfile botiny@77.216.191.89:~/botiny/
 scp deploy/dockerignore botiny@77.216.191.89:~/botiny/.dockerignore
+# The build commit is baked into the image (shown in the /demo footer and at /demo/version)
+git rev-parse --short HEAD | ssh botiny@77.216.191.89 'cat > ~/botiny/api/BUILD_COMMIT'
 
 # 2. Rebuild and restart (migrations run when the API starts)
 ssh botiny@77.216.191.89 'cd ~/botiny && docker compose build api sim-agents && docker compose --profile sim up -d --remove-orphans && docker builder prune -f'

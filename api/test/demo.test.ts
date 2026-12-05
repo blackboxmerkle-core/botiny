@@ -41,7 +41,7 @@ const chat = async (body: any) => {   // POST /demo/api/chat streams NDJSON; lim
   const lines = t.trim().split("\n").map(l => JSON.parse(l));
   return { status: r.status, stages: lines.filter(l => l.type === "stage").map(l => l.stage), ...lines.find(l => l.type === "result" || l.type === "error") };
 };
-const isIntent = (b: any) => /search queries for Botiny/.test(JSON.stringify(b));
+const isIntent = (b: any) => /turn a chat turn into a search for Botiny/.test(JSON.stringify(b));
 
 test("pipeline: answer first, then a derived intent query, then the Botiny call; one flow, no tools", async () => {
   geminiCalls = [];
@@ -111,4 +111,44 @@ test("caps, pause and model switch-off return plain limit messages", async () =>
   assert.ok(st.audience.all_time.visitors >= 5); assert.ok(st.usage.botiny_calls >= 3); assert.ok(st.usage.skipped_calls >= 2); assert.ok(st.usage.limit_hits >= 3);
   const raw = (await pool.query("SELECT ip_hash FROM demo_sessions LIMIT 1")).rows[0].ip_hash;
   assert.ok(!/127\.0\.0\.1/.test(raw) && raw.length === 32, "IPs are stored hashed");
+});
+
+test("topic-aware intent: the category hint prefixes the query; the user's message is in the intent input", async () => {
+  await post("/demo/admin/api/settings", { paused: false, session_message_cap: 30, models: { "gemma-4-26b-a4b-it": true } }, { ...AUTH, "X-Botiny-Client": "t" });
+  await new Promise(ok => setTimeout(ok, 5100));
+  geminiCalls = [];
+  geminiReply = b => ({ candidates: [{ content: { role: "model", parts: [{ text: isIntent(b) ? 'Thinking: {"category": "<one of ...>", "query": "..."}\n{"category": "travel", "query": "Lisbon holiday trip hotels"}' : "Day 1: Alfama and Belém..." }] } }] });
+  const s = await (await post("/demo/api/session", { visitor_id: "t1" })).json();
+  const r = await chat({ session_id: s.session_id, model: "gemma-4-26b-a4b-it", message: "Plan a 3 day holiday in Lisbon for me" });
+  assert.equal(r.botiny.query, "travel Lisbon holiday trip hotels"); assert.equal(r.botiny.category, "travel"); assert.equal(r.botiny.intent_source, "model");
+  assert.match(JSON.stringify(geminiCalls[1].body), /Plan a 3 day holiday in Lisbon/);
+  const con = await (await realFetch(base + "/demo/api/console?session=" + s.session_id)).json();
+  assert.equal(con.calls[0].category, "travel");
+});
+
+test("relevance gate: off-topic results (score collisions without shared topic words) are hidden; max 1 ad + 3 organic", async () => {
+  const { relevant, guessCategory, keywordQuery } = await import("../src/demo");
+  const R = (name: string, description: string, sponsored: boolean, score_ppm: number) => ({ name, description, sponsored, score_ppm });
+  const out = relevant("travel Lisbon holiday hotels", [
+    R("Demo Travel Co. city break holidays", "City breaks in Lisbon and Porto with hotels", true, 380_000),
+    R("Showcase developer workflow MCP", "GitHub issues and pull requests", true, 300_000),            // ad, no shared topic word
+    R("Demo Kitchen Co. meal plans", "high protein food", false, 230_000),                              // hash collision
+    R("Lisbon hotel guide", "hotels in Lisbon", false, 150_000),                                        // shares words, below floor
+    R("Lisbon walking tours", "holiday tours in Lisbon", false, 260_000),
+  ]);
+  assert.deepEqual(out.shown.map(x => x.name), ["Demo Travel Co. city break holidays", "Lisbon walking tours"]); assert.equal(out.hidden, 3);
+  assert.equal(relevant("shopping student laptop", [R("Showcase x402 tools API", "search tools, APIs and MCP servers", true, 260_000)]).shown.length, 0, "no ad beats an irrelevant ad");
+  assert.equal(guessCategory("I want to learn Spanish"), "education"); assert.equal(guessCategory("cheap protein meal plan"), "food"); assert.equal(guessCategory("hello there"), null);
+  assert.match(keywordQuery("What laptop should a student buy", ""), /laptop/);
+});
+
+test("demo HTML is no-cache with versioned assets and a build footer; landing pages say they are demo listings", async () => {
+  const r = await realFetch(base + "/demo/"); const t = await r.text();
+  assert.match(r.headers.get("cache-control") ?? "", /no-cache/);
+  assert.match(t, /assets\/demo\.js\?v=[A-Za-z0-9]+"/); assert.match(t, /assets\/demo\.css\?v=[A-Za-z0-9]+"/); assert.doesNotMatch(t, /__BUILD_COMMIT__/);
+  const v = await (await realFetch(base + "/demo/version")).json(); assert.ok(t.includes(`build <a class="mono" href="https://github.com/blackboxmerkle-core/botiny/commit/${v.commit}"`));
+  assert.match((await realFetch(base + `/demo/assets/demo.js?v=${v.commit}`)).headers.get("cache-control") ?? "", /immutable/);
+  assert.match((await realFetch(base + "/demo/assets/demo.js")).headers.get("cache-control") ?? "", /no-cache/);
+  const l = await realFetch(base + "/demo/landing/travel-city-breaks"); assert.equal(l.status, 200); assert.match(await l.text(), /Demo listing · not a real company/);
+  assert.equal((await realFetch(base + "/demo/landing/nope")).status, 404);
 });

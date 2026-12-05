@@ -9,9 +9,9 @@
 <div class="wrap">
  <section class="chat">
   <div class="bar"><b style="font-size:13px;color:var(--sub)">Model</b><div class="models" id="models"></div><span style="flex:1"></span><button class="ghost" id="new">New chat</button></div>
-  <div class="log" id="log"><div class="msg a"><span class="who">Botiny Demo Chat</span>Hi! Ask me for a tool, an API or an MCP server for something you're building. After each answer I turn it into a search query and pay Botiny for the best matches to show underneath (paid placements are marked Ad). That's a real pay-per-query x402 payment on the Base Sepolia testnet, and you can watch it settle in the console on the right.</div></div>
-  <div class="sugg" id="sugg"><button>Which MCP server can automate a browser for my coding agent?</button><button>I need a pay-per-call API to search agent services via x402</button><button>Best tool to manage GitHub issues from an agent?</button></div>
-  <form class="compose" id="f"><textarea id="t" placeholder="Ask for a tool, API or MCP server…" maxlength="1500"></textarea><button class="btn" id="send">Send</button></form>
+  <div class="log" id="log"><div class="msg a"><span class="who">Botiny Demo Chat</span>Hi! Ask me about anything: a trip, a recipe, a workout, money, a purchase, learning something new, or a tool for your code. After each answer I turn what you're talking about into a search and pay Botiny for the best matches to show underneath (paid placements are marked Ad, and nothing off-topic is shown). That's a real pay-per-query x402 payment on the Base Sepolia testnet, and you can watch it settle in the console on the right.</div></div>
+  <div class="sugg" id="sugg"><button>Plan a 3-day holiday in Lisbon for me</button><button>Give me a cheap high-protein meal plan for a week</button><button>What laptop should a university student buy?</button><button>Best MCP server to manage GitHub issues from my coding agent?</button></div>
+  <form class="compose" id="f"><textarea id="t" placeholder="Ask about anything: travel, food, fitness, money, shopping, learning, code…" maxlength="1500"></textarea><button class="btn" id="send">Send</button></form>
  </section>
  <aside class="side">
   <h2>Live console</h2><p class="sub">This chat's Botiny calls, from the live ledgers. Updates every few seconds.</p>
@@ -27,4 +27,5 @@
   <p class="sub" style="margin:0">Each search is a real x402 payment from the demo agent wallet, settled on Base Sepolia. <b>Chat earned</b> is what Botiny's incentive ledger credits to the app's agent when someone clicks a tracked result. It's held first and then vests. <b>Advertisers spent</b> is the sponsored-impression and incentive-escrow debits from their prepaid balance, for this chat's queries. Testnet only: no real money moves.</p>
  </aside>
 </div>
+<footer class="build">Botiny demo chat · build <a class="mono" href="https://github.com/blackboxmerkle-core/botiny/commit/__BUILD_COMMIT__" target="_blank" rel="noopener">__BUILD_COMMIT__</a> · testnet only</footer>
 <script src="assets/demo.js"></script></body></html>

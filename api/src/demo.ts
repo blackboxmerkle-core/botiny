@@ -1,6 +1,7 @@
-// Botiny demo chat app (/demo). A small agent app owned by a dummy provider ("Botiny Demo Chat Co."): visitors chat with one
-// of three free-tier Gemini API models; when a tool or service recommendation would help, the model calls the botiny_recommend
-// tool and THIS server pays a real x402 testnet query (Base Sepolia) from the demo agent wallet. Keys stay server-side.
+// Botiny demo chat app (/demo). A general-purpose, last-mile assistant owned by a dummy provider ("Botiny Demo Chat Co."):
+// visitors chat with one of three free-tier Gemini API models. On every non-trivial message the server runs one fixed
+// pipeline: model answer -> topic-aware search intent (category + keywords) -> a real x402 testnet query (Base Sepolia) paid
+// from the provider wallet -> relevance-filtered ads and organic results. Keys stay server-side.
 // Public link => every path is capped: per session, per IP (hashed, never stored raw), and a global daily budget.
 import express from "express";
 import { createHash, randomUUID } from "node:crypto";
@@ -9,6 +10,11 @@ import { pool } from "./db";
 import { basicAuth } from "./auth";
 import { clientIp } from "./bans";
 import { paidFetch } from "./payclient";
+import { readFileSync } from "node:fs";
+import { DEMO_CATEGORIES, DEMO_ADVERTISERS, DEMO_LANDING } from "./demo-catalog";
+
+/** Build commit: api/BUILD_COMMIT is written at deploy time and baked into the image; env wins if set. */
+export const BUILD_COMMIT = (process.env.BUILD_COMMIT || (() => { try { return readFileSync(path.join(__dirname, "..", "BUILD_COMMIT"), "utf8"); } catch { return "dev"; } })()).trim().slice(0, 12) || "dev";
 
 const USDC = "0x036CbD53842c5426634e7929541eC2318f3dCF7e";
 const RPC = process.env.DEMO_RPC_URL ?? "https://sepolia.base.org";
@@ -125,7 +131,7 @@ async function capCheck(kind: "message" | "payment", s: Settings, sess: any, ipH
 // ---------- Botiny call (real paid x402 query) ----------
 async function botinyRecommend(query: string, sessionId: string) {
   const acct = await payer(); if (!acct) throw new Error("demo payer not configured");
-  const params = { query: String(query).slice(0, 300), k: 4 };
+  const params = { query: String(query).slice(0, 300), k: 8 };
   const r = await paidFetch(`${LOCAL}/v1/recommend`, "/v1/recommend", params, JSON.stringify(params), { account: acct, networks: ["base-sepolia"], maxAmount: MAX_PER_PAYMENT,
     headers: { "X-Agent-Id": PROVIDER.agent_id, "X-Agent-Channel": "chat", "user-agent": "botiny-demo-chat/1 (session " + sessionId.slice(0, 8) + ")" } });
   const body: any = await r.res.json().catch(() => ({}));
@@ -134,19 +140,40 @@ async function botinyRecommend(query: string, sessionId: string) {
   const links = new Map<string, any>((body.click_links ?? []).map((l: any) => [l.listing_id, l]));
   const results = (body.response?.results ?? []).map((x: any) => {
     const l = links.get(x.listing_id) ?? {};
-    return { rank: x.rank, name: x.name, description: x.description, kind: x.kind, sponsored: !!x.sponsored, url: l.short_url ?? l.track_url ?? x.address,
+    return { rank: x.rank, name: x.name, description: x.description, kind: x.kind, sponsored: !!x.sponsored, score_ppm: Number(x.score_ppm ?? 0), url: l.short_url ?? l.track_url ?? x.address,
       show_incentive_atomic: l.show_incentive_atomic ?? 0, click_incentive_atomic: l.click_incentive_atomic ?? 0, disclosure: l.disclosure ?? null };
   });
   return { status: r.res.status, paid: !!pr?.success, amount_atomic: r.paid ? Number(r.accept.maxAmountRequired) : 0, tx: pr?.transaction ?? body.payment?.settle_tx ?? null,
     request_id: body.request_id ?? null, results, error: body.error ?? null };
 }
 
+// ---------- relevance ----------
+// The ranker is a hashed bag-of-words with 256 dims, so unrelated text can collide into a non-zero score. Before showing a
+// result the demo also needs real word overlap on topic words. Better no ad than an irrelevant one.
+export const RELEVANCE = { organic_min_ppm: 200_000, sponsored_min_ppm: 250_000, max_organic: 3, max_ads: 1 };
+const GENERIC = new Set(("best good great cheap cheaper cheapest affordable free top new find finding help helps helpful need needs want wants looking " +
+  "use using used way ways get getting make making thing things idea ideas option options tips guide guides app apps service services tool tools " +
+  "online plan plans day days week weeks one two three simple easy quick beginner beginners start starting work works like also more much many " +
+  "recommend recommendation recommendations suggest suggestions some any all other per").split(" ")
+  .concat(DEMO_CATEGORIES as string[]));
+const stem = (w: string) => w.length > 4 ? w.replace(/(ies)$/, "y").replace(/(ing|es|s)$/, "") : w;
+export const topicWords = (t: string) => new Set((t.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter(w => w.length > 2 && !STOP.has(w) && !GENERIC.has(w)).map(stem));
+/** Keep results that clear the score floor AND share at least one topic word with the query; at most 1 ad and 3 organic. */
+export function relevant<T extends { name: string; description: string; sponsored: boolean; score_ppm: number }>(query: string, results: T[]) {
+  const qw = topicWords(query);
+  const ok = (r: T) => r.score_ppm >= (r.sponsored ? RELEVANCE.sponsored_min_ppm : RELEVANCE.organic_min_ppm) && [...topicWords(r.name + " " + r.description)].some(w => qw.has(w));
+  const ads = results.filter(r => r.sponsored && ok(r)).slice(0, RELEVANCE.max_ads), org = results.filter(r => !r.sponsored && ok(r)).slice(0, RELEVANCE.max_organic);
+  return { shown: [...ads, ...org], hidden: results.length - ads.length - org.length };
+}
+
 // ---------- Gemini ----------
-const SYSTEM = `You are the assistant inside "Botiny Demo Chat", a demo app made by ${PROVIDER.name}. Be friendly, concise and useful, and answer the user's message directly.
-After your answer the app automatically shows matching tools, APIs and services from Botiny (some are paid placements marked "Ad"). Don't mention that step, don't promise specific results and don't paste URLs.
+const SYSTEM = `You are the assistant inside "Botiny Demo Chat", a general-purpose everyday assistant made by ${PROVIDER.name}. Help with whatever the user is talking about (travel, food, fitness, money, shopping, learning, home, health information, tech and anything else). Be friendly, concise and useful, and answer the user's message directly. For health, money or legal topics give general information and suggest a professional where it matters.
+After your answer the app automatically shows matching products, services and tools from Botiny (some are paid placements marked "Ad"). Don't mention that step, don't promise specific results and don't paste URLs.
 This is a testnet demo: no real money moves.`;
-const INTENT_PROMPT = `You write search queries for Botiny, a catalogue of agent services (MCP servers, x402 pay-per-call APIs, developer tools, data APIs).
-Given a user's message and the assistant's answer, reply with ONLY a JSON object {"query": "..."} where query is one short line (3 to 12 words) describing the kind of tool, API, service or product that would best help this user next. No prose, no code fences.`;
+const INTENT_PROMPT = `You turn a chat turn into a search for Botiny, a marketplace of products, services, apps and developer tools.
+Read the USER's message first (it decides the topic), then the assistant's answer for detail. Reply with ONLY one JSON object:
+{"category": "<one of: ${DEMO_CATEGORIES.join(", ")}>", "query": "<4 to 10 plain keywords>"}
+query: the specific things the user wants, in everyday words the user would search with: the place, product, subject or task, plus one or two common synonyms (for example "Lisbon holiday trip hotels flights"). No filler words, no brand names unless the user named one. Use "tech" for software, coding, AI agents, MCP servers and APIs. No prose, no code fences.`;
 async function gemini(model: string, contents: any[], system: string | null, maxTokens = 1024) {
   const key = process.env.GEMINI_API_KEY; if (!key) throw new Error("GEMINI_API_KEY not set");
   const body: any = { contents, generationConfig: { temperature: 0.6, maxOutputTokens: maxTokens } };
@@ -173,8 +200,15 @@ export function keywordQuery(msg: string, answer: string) {
   add(msg, 3); add(answer.slice(0, 1200), 1);
   return [...score.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(e => e[0]).join(" ") || msg.slice(0, 80);
 }
-/** One-line search intent from a second small call on the same model; keyword extraction when that fails or is unusable. */
-async function deriveQuery(model: string, msg: string, answer: string, sys: boolean, callAllowed: boolean, onCall: () => Promise<void>): Promise<{ query: string; source: "model" | "keywords" }> {
+/** Category guess from the demo catalogue's tag words (used by the keyword fallback and to sanity-check the model). */
+export function guessCategory(text: string): string | null {
+  const w = topicWords(text); let best: [string, number] | null = null;
+  for (const a of DEMO_ADVERTISERS) { const n = a.listings.flatMap(l => l.tags).filter(t => w.has(stem(t))).length; if (n && (!best || n > best[1])) best = [a.category, n]; }
+  return best?.[0] ?? null;
+}
+/** Topic-aware search intent from a second small call on the same model ({category, query}); keyword extraction when that
+ *  fails or is unusable. The Botiny query is "<category> <keywords>" so the category acts as a hint for the ranker. */
+async function deriveQuery(model: string, msg: string, answer: string, sys: boolean, callAllowed: boolean, onCall: () => Promise<void>): Promise<{ query: string; category: string | null; source: "model" | "keywords" }> {
   if (callAllowed) {
     try {
       await onCall();
@@ -183,21 +217,42 @@ async function deriveQuery(model: string, msg: string, answer: string, sys: bool
       const j = await gemini(model, contents, sys ? INTENT_PROMPT : null, 900);
       const t = textOf(j?.candidates?.[0]?.content);
       // Gemma may think out loud before the JSON, so take the last real {"query": "..."} in the text.
-      const found = [...t.matchAll(/"query"\s*:\s*"([^"\n]{3,200})"/g)].map((x) => x[1]).filter((x) => x.trim() !== "..." && !/^\.+$/.test(x.trim()));
+      const real = (re: RegExp) => [...t.matchAll(re)].map((x) => x[1].trim()).filter((x) => x && !/^\.+$/.test(x) && !x.includes("<"));
+      const found = real(/"query"\s*:\s*"([^"\n]{3,200})"/g), cats = real(/"category"\s*:\s*"([a-z]{3,20})"/g);
       const qy = (found.length ? found[found.length - 1] : "").replace(/\s+/g, " ").trim().slice(0, 140);
-      if (qy.split(" ").length >= 2) return { query: qy, source: "model" };
+      const cat = cats.length && (DEMO_CATEGORIES as string[]).includes(cats[cats.length - 1]) ? cats[cats.length - 1] : guessCategory(msg + " " + qy);
+      if (qy.split(" ").length >= 2) return { query: cat && !qy.toLowerCase().startsWith(cat) ? `${cat} ${qy}` : qy, category: cat, source: "model" };
     } catch { /* fall through to keywords */ }
   }
-  return { query: keywordQuery(msg, answer), source: "keywords" };
+  const kw = keywordQuery(msg, answer), cat = guessCategory(msg);
+  return { query: cat ? `${cat} ${kw}` : kw, category: cat, source: "keywords" };
 }
 
 // ---------- router ----------
 export function demoRouter() {
   const r = express.Router();
   const pub = path.join(__dirname, "..", "public", "demo");
-  r.get("/demo", (req, res) => req.originalUrl.split("?")[0].endsWith("/") ? res.sendFile(path.join(pub, "index.html")) : res.redirect(301, "/demo/"));
-  r.get("/demo/admin", basicAuth(), (_q, res) => res.sendFile(path.join(pub, "admin.html")));
-  r.use("/demo/assets", express.static(path.join(pub, "assets"), { maxAge: "5m" }));
+  // HTML is never cached and its asset URLs carry ?v=<build commit>, so a new deploy shows up on the next page load.
+  const html = (file: string) => (_q: express.Request, res: express.Response) => {
+    const body = readFileSync(path.join(pub, file), "utf8").replace(/(assets\/[A-Za-z0-9_.-]+\.(?:js|css))"/g, `$1?v=${BUILD_COMMIT}"`).replace(/__BUILD_COMMIT__/g, BUILD_COMMIT);
+    res.set("Cache-Control", "no-cache, must-revalidate").type("html").send(body);
+  };
+  r.get("/demo", (req, res, next) => req.originalUrl.split("?")[0].endsWith("/") ? html("index.html")(req, res) : res.redirect(301, "/demo/"));
+  r.get("/demo/admin", basicAuth(), html("admin.html"));
+  r.use("/demo/assets", (req, res, next) => { res.set("Cache-Control", req.query.v ? "public, max-age=31536000, immutable" : "no-cache"); next(); },
+    express.static(path.join(pub, "assets"), { cacheControl: false }));
+  r.get("/demo/version", (_q, res) => res.set("Cache-Control", "no-store").json({ commit: BUILD_COMMIT }));
+  // Landing pages for the fictional demo advertisers: says plainly that it is a demo listing, not a real company.
+  r.get("/demo/landing/:slug", (req, res) => {
+    const l = DEMO_LANDING.get(String(req.params.slug));
+    if (!l) return res.status(404).type("text").send("Unknown demo listing");
+    const e = (t: string) => t.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" } as any)[c]);
+    res.set("Cache-Control", "public, max-age=300").type("html").send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>${e(l.name)} · demo listing</title><link rel="icon" href="/demo/assets/mark.svg"><style>body{font:16px/1.5 Inter,system-ui,sans-serif;max-width:640px;margin:48px auto;padding:0 20px;color:#14213d}.tag{display:inline-block;background:#fff4c2;border:1px solid #e8c547;border-radius:999px;padding:2px 10px;font-size:13px}a{color:#1f5fd6}</style></head><body>
+<span class="tag">Demo listing · not a real company</span><h1>${e(l.name)}</h1><p>${e(l.description)}</p>
+<p>This is a <b>fictional advertiser</b> created for the Botiny demo chat to show topic-matched sponsored results on the Base Sepolia testnet. There is nothing to buy here and no real company behind it.</p>
+<p>Advertiser: ${e(l.advertiser)} · category: ${e(l.category)}</p><p><a href="/demo/">← Back to the Botiny demo chat</a></p></body></html>`);
+  });
 
   r.get("/demo/api/config", async (_q, res, next) => {
     try {
@@ -262,22 +317,24 @@ export function demoRouter() {
       }
       send({ type: "stage", stage: "matching" });
       const llmToday = Number((await q(`SELECT count(*) n FROM demo_events WHERE kind='llm_call' AND at >= ${today}`))[0].n);
-      const { query, source } = await deriveQuery(model, msg, reply, sys, llmToday < s.daily_llm_call_cap,
+      const { query, category, source } = await deriveQuery(model, msg, reply, sys, llmToday < s.daily_llm_call_cap,
         () => event({ kind: "llm_call", session_id: sid, ip_hash: ipH, model, detail: { step: "intent" } }));
       let call: any = null;
       const payCap = await capCheck("payment", s, (await q(`SELECT * FROM demo_sessions WHERE session_id=$1`, [sid]))[0], ipH);
       if (payCap) {
         await event({ kind: "limit", session_id: sid, ip_hash: ipH, model, detail: { what: "payment_cap", reason: payCap, query } });
-        send({ type: "result", reply, botiny: { query, intent_source: source, limited: payCap, results: [] } });
+        send({ type: "result", reply, botiny: { query, category, intent_source: source, limited: payCap, results: [] } });
         return void res.end();
       }
       try { call = await botinyRecommend(query, sid); }
       catch (e: any) { call = { status: 0, paid: false, error: String(e?.message ?? e).slice(0, 200), results: [] }; }
+      const rel = relevant(query, call.results as any[]);   // relevance gate: ads first, then organic, off-topic hidden
       await event({ kind: "botiny_call", session_id: sid, ip_hash: ipH, model, request_id: call.request_id, amount_atomic: call.paid ? call.amount_atomic : 0,
-        detail: { query, intent_source: source, paid: call.paid, status: call.status, tx: call.tx, error: call.error, results: call.results.length, sponsored: call.results.filter((x: any) => x.sponsored).length } });
+        detail: { query, category, intent_source: source, paid: call.paid, status: call.status, tx: call.tx, error: call.error, results: call.results.length,
+          sponsored: rel.shown.filter((x: any) => x.sponsored).length, sponsored_served: call.results.filter((x: any) => x.sponsored).length, hidden: rel.hidden } });
       if (call.paid) await q(`UPDATE demo_sessions SET payments=payments+1 WHERE session_id=$1`, [sid]);
-      const results = [...call.results.filter((x: any) => x.sponsored), ...call.results.filter((x: any) => !x.sponsored)];   // ads first, then organic
-      send({ type: "result", reply, botiny: { query, intent_source: source, request_id: call.request_id, paid: call.paid, amount_atomic: call.amount_atomic, tx: call.tx, results,
+      const results = rel.shown.map(({ score_ppm, ...r }: any) => r);
+      send({ type: "result", reply, botiny: { query, category, hidden: rel.hidden, intent_source: source, request_id: call.request_id, paid: call.paid, amount_atomic: call.amount_atomic, tx: call.tx, results,
         error: call.status === 200 ? null : call.error } });
       res.end();
     } catch (e: any) {
@@ -310,7 +367,7 @@ export function demoRouter() {
 
 export async function sessionConsole(sid: string) {
   if (!/^ds_[0-9a-f-]{36}$/.test(sid)) return { calls: [], totals: { paid_atomic: 0, earned_atomic: 0, advertiser_spend_atomic: 0 } };
-  const calls = await q(`SELECT e.at, e.model, e.request_id, e.amount_atomic, e.detail->>'query' AS query, e.detail->>'intent_source' AS intent_source, COALESCE((e.detail->>'skipped')::boolean,false) AS skipped, e.detail->>'reason' AS skip_reason, (e.detail->>'paid')::boolean AS paid,
+  const calls = await q(`SELECT e.at, e.model, e.request_id, e.amount_atomic, e.detail->>'query' AS query, e.detail->>'intent_source' AS intent_source, e.detail->>'category' AS category, COALESCE((e.detail->>'hidden')::int,0) AS hidden, COALESCE((e.detail->>'skipped')::boolean,false) AS skipped, e.detail->>'reason' AS skip_reason, (e.detail->>'paid')::boolean AS paid,
       r.payment_status, r.settle_tx, r.payment_amount_atomic::bigint AS price_atomic,
       (SELECT COALESCE(-SUM(b.delta_atomic),0) FROM balance_ledger b WHERE b.request_id=e.request_id AND b.kind IN ('impression_debit','incentive_escrow','impression_refund','incentive_escrow_void'))::bigint AS advertiser_spend_atomic,
       (SELECT COUNT(*) FROM impressions i WHERE i.request_id=e.request_id AND i.sponsored)::int AS sponsored,

@@ -9,3 +9,4 @@ api/logs/
 
 __pycache__/
 *.pyc
+api/BUILD_COMMIT

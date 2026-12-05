@@ -22,6 +22,9 @@
 
 	handle {
 		root * /usr/share/caddy/website
+		# HTML always revalidates (ETag), so a new deploy shows on the next page load.
+		@html path / *.html */
+		header @html Cache-Control "no-cache"
 		file_server
 	}
 }

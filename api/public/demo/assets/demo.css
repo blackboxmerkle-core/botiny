@@ -51,3 +51,6 @@ header .sp{flex:1}header nav a{color:var(--sub);font-weight:500;margin-left:16px
 @keyframes b{0%,80%{opacity:.25}40%{opacity:1}}
 @media (max-width:900px){.wrap{grid-template-columns:1fr;height:auto}.chat{height:80vh}.side{border-left:0;border-top:1px solid var(--line)}}
 .status{font:500 12.5px Inter;color:var(--mute);margin-left:6px}
+
+footer.build{text-align:center;font-size:12px;color:var(--sub);padding:10px 0 16px}
+footer.build a{color:inherit}

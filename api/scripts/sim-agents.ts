@@ -4,6 +4,7 @@ import { createWalletClient, createPublicClient, http, publicActions, erc20Abi }
 import { privateKeyToAccount } from "viem/accounts";
 import { baseSepolia } from "viem/chains";
 import { paidFetch } from "../src/payclient";
+import { DEMO_ADVERTISERS } from "../src/demo-catalog";
 const decodeXPaymentResponse = (h: string) => JSON.parse(Buffer.from(h, "base64").toString("utf8"));
 // Pays only on chains where the payer holds test USDC (currently Base Sepolia). ToS accepted by binding its hash into the EIP-3009 nonce.
 const PAY_NETWORKS = (process.env.SIM_NETWORKS ?? "base-sepolia").split(",");
@@ -109,7 +110,7 @@ const ADV_CAP_TOTAL = BigInt(process.env.SIM_ADV_CAP_ATOMIC ?? "50000");   // ma
 const capFor = (id: string) => ADVS[id]?.cap_total_atomic ?? ADV_CAP_TOTAL;   // per-advertiser lifetime top-up cap
 const ADV_TOPUP = 5000n;                                        // 0.005 USDC per top-up
 const ADV_REFILL_GAP_MS = Number(process.env.SIM_ADV_REFILL_GAP_MS ?? 20 * 60_000); // leave depletion visible before refilling
-const ADVS: Record<string, { name: string; listings: { name: string; description: string; kind: string; address: string }[]; bid: [number, number];
+const ADVS: Record<string, { name: string; listings: { name: string; description: string; kind: string; address: string; tags?: string[] }[]; bid: [number, number];
   incentive?: { show_atomic: number; click_atomic: number; budget_atomic: number }; cap_total_atomic?: bigint }> = {
   "adv:sim-scout": { name: "Scout Data (simulated)", bid: [200, 1200], listings: [
     { name: "Scout x402 data search", kind: "x402", address: "https://scout.sim.example/v1/search", description: "Pay-per-call x402 search API over public datasets, knowledge graph data and agent service catalogues; JSON output; USDC on Base." } ] },
@@ -123,6 +124,10 @@ const ADVS: Record<string, { name: string; listings: { name: string; description
     { name: "Showcase developer workflow MCP", kind: "mcp", address: "https://showcase.sim.example/dev-mcp", description: "MCP server for coding agents: read GitHub issues, open and review pull requests, run CI checks, inspect git diffs and commits, search repositories and documentation." },
     { name: "Showcase agent payments toolkit", kind: "x402", address: "https://showcase.sim.example/payments", description: "Toolkit for agent developers to accept and make x402 USDC micropayments: facilitator, wallet signing, paywall middleware for express servers, testnet faucet, settlement receipts on Base." },
     { name: "Showcase web data API for agents", kind: "x402", address: "https://showcase.sim.example/v1/web", description: "Pay-per-call web search, page fetch to markdown, news, weather and public dataset lookup for research agents; JSON output, USDC on Base, no API key." } ] },
+  // Fictional everyday-category DEMO advertisers for the general-purpose /demo chat (src/demo-catalog.ts). Landing pages are
+  // /demo/landing/<slug> on our own preview domain and say they are demo listings. Small capped top-ups (0.03 USDC lifetime each).
+  ...Object.fromEntries(DEMO_ADVERTISERS.map(a => [a.id, { name: a.name, bid: [300, 1200] as [number, number], cap_total_atomic: 30_000n,
+    listings: a.listings.map(l => ({ name: l.name, description: l.description, kind: "service", address: `${baseUrl()}/demo/landing/${l.slug}`, tags: l.tags })) }])),
 };
 const envVal = (k: string) => (new RegExp(`^${k}=(.*)$`, "m").exec(existsSync(".env") ? readFileSync(".env", "utf8") : "")?.[1]?.trim());
 const LOCAL = process.env.SIM_LOCAL_URL ?? "http://127.0.0.1:8402";
@@ -136,7 +141,7 @@ async function ensureAdvertiser(id: string) {
   if (!j.api_key) throw new Error(`create advertiser ${id}: ${r.status} ${j.error}`);
   const listing_ids: string[] = [];
   for (const l of ADVS[id].listings) {
-    const lr: any = await (await fetch(`${LOCAL}/v1/listings`, { method: "POST", headers: adminH(), body: JSON.stringify({ provider_id: id, ...l, tags: ["simulated"] }) })).json();
+    const lr: any = await (await fetch(`${LOCAL}/v1/listings`, { method: "POST", headers: adminH(), body: JSON.stringify({ provider_id: id, ...l, tags: [...(l.tags ?? []), "simulated"] }) })).json();
     listing_ids.push(lr.listing_id);
   }
   const inc = ADVS[id].incentive;
@@ -181,4 +186,4 @@ if (existsSync(PID)) { try { process.kill(Number(readFileSync(PID, "utf8")), 0);
 writeFileSync(PID, String(process.pid));
 const shutdown = () => { stopping = true; };
 process.on("SIGTERM", shutdown); process.on("SIGINT", shutdown);
-Promise.all([loop("research-agent", 2_000), loop("dev-agent", 20_000), advLoop("adv:sim-scout", 5_000), advLoop("adv:sim-forge", 12_000), advLoop("adv:demo-showcase", 8_000)]).finally(() => { try { unlinkSync(PID); } catch {} process.exit(0); });
+Promise.all([loop("research-agent", 2_000), loop("dev-agent", 20_000), advLoop("adv:sim-scout", 5_000), advLoop("adv:sim-forge", 12_000), advLoop("adv:demo-showcase", 8_000), ...DEMO_ADVERTISERS.map((a, i) => advLoop(a.id, 15_000 + i * 7_000))]).finally(() => { try { unlinkSync(PID); } catch {} process.exit(0); });
