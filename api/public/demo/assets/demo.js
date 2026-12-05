@@ -19,7 +19,7 @@
     if (b.limited) return `<div class="tool"><div class="h">Botiny search skipped · ${esc(b.limited)}</div></div>`;
     const tx = b.tx ? `<a href="${explorer}/tx/${b.tx}" target="_blank" rel="noopener">tx ${short(b.tx)} ↗</a>` : "";
     const head = `<div class="h"><span class="pill ${b.paid ? "g" : "r"}">${b.paid ? "paid " + usdc(b.amount_atomic) : "payment failed"}</span>Botiny search: “${esc(b.query)}” ${tx}</div>`;
-    const cards = (b.results || []).map(r => `<a class="card" href="${esc(r.url)}" target="_blank" rel="noopener"><b>${esc(r.name)}</b><p>${esc(r.description)}</p><div class="k"><span>${esc(r.kind)}</span>${r.sponsored ? '<span class="pill y">sponsored</span>' : ""}${r.click_incentive_atomic ? `<span class="pill g">click earns ${usdc(r.click_incentive_atomic)}</span>` : ""}</div></a>`).join("");
+    const cards = (b.results || []).map(r => `<a class="card${r.sponsored ? " ad" : ""}" href="${esc(r.url)}" target="_blank" rel="noopener">${r.sponsored ? '<span class="ad-label">Ad</span>' : ""}<b>${esc(r.name)}</b><p>${esc(r.description)}</p><div class="k"><span>${esc(r.kind)}</span>${r.click_incentive_atomic ? `<span class="pill g">click earns ${usdc(r.click_incentive_atomic)}</span>` : ""}</div></a>`).join("");
     return `<div class="tool">${head}<div class="cards">${cards || '<span class="sub">No results.</span>'}</div></div>`;
   }
   async function send(text) {

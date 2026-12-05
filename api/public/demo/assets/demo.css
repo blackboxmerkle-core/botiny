@@ -25,8 +25,11 @@ header .sp{flex:1}header nav a{color:var(--sub);font-weight:500;margin-left:16px
 .tool{margin-top:10px;border-top:1px dashed var(--line);padding-top:10px}
 .tool .h{font:600 11px "JetBrains Mono";color:var(--mute);display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
-.card{display:block;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--soft);color:var(--ink);white-space:normal}
-.card:hover{border-color:var(--blue);text-decoration:none}.card b{display:block;font-size:13.5px}.card p{color:var(--sub);font-size:12.5px;margin-top:3px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.card{display:block;position:relative;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--soft);color:var(--ink);white-space:normal}
+.card:hover{border-color:var(--blue);text-decoration:none}
+.card.ad{border:2px solid #137a4b;padding-top:22px}
+.card.ad:hover{border-color:#0f5e3a}
+.card .ad-label{position:absolute;top:6px;left:10px;font:600 10.5px/1 "JetBrains Mono",monospace;color:#6B7280;letter-spacing:.08em;text-transform:uppercase}.card b{display:block;font-size:13.5px}.card p{color:var(--sub);font-size:12.5px;margin-top:3px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .card .k{font:600 10.5px "JetBrains Mono";color:var(--mute);margin-top:6px;display:flex;gap:6px;flex-wrap:wrap}
 .compose{display:flex;gap:10px;padding:14px 22px;background:#fff;border-top:1px solid var(--line)}
 .compose textarea{flex:1;resize:none;border:1px solid var(--line);border-radius:12px;padding:11px 13px;font:14px Inter;height:48px;max-height:140px}
