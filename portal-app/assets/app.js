@@ -62,7 +62,8 @@ const ERR_COPY = {
   no_session: 'Your session is missing or expired (sessions last 1 hour). Sign in again.',
   csrf: 'The request was missing the X-Botiny-Client header (CSRF protection). This is a front-end bug: reload and retry.',
   role_required: 'Your session lacks the role this page needs.',
-  advertiser_auth_required: 'This wallet is not linked to an advertiser. Link your advertiser API key first.',
+  advertiser_auth_required: 'This wallet has no advertiser account yet. Create one (no API key needed).',
+  below_min_prepay: 'That is below the minimum prepay.', robots_disallowed: 'That site\'s robots.txt does not allow automated access.', url_unreachable: 'The URL did not answer.', duplicate: 'That URL is already in the catalogue.', listing_limit: 'Listing limit reached.', tos_stale: 'The Advertiser ToS changed; reload and accept the new version.',
   wallet_required: 'Sign in so earnings can be looked up for your wallet.',
   rate_limited: 'Too many requests. Wait a moment and retry.',
   insufficient_balance: 'Your shared advertiser balance is too low for this.',
@@ -73,7 +74,7 @@ function errorBox(e, retry = true) {
   const net = e instanceof TypeError;
   const retryAfter = e.retryAfter ? ` Retry after ${e.retryAfter}s.` : '';
   const msg = net ? `Network error reaching <span class="mono">${esc(API || location.origin)}</span>. The API may be down.` : `${esc(ERR_COPY[e.code] ? ERR_COPY[e.code] + ' ' : '')}<span class="muted">${esc(e.message)}</span>${e.code ? ` <span class="mono">(${esc(e.code)})</span>` : ''} · HTTP ${e.status}${retryAfter}`;
-  const cta = e.code === 'advertiser_auth_required' ? '<a class="btn sm" href="signin.html#link">Link API key</a>' : auth ? '<a class="btn sm" href="signin.html">Sign in</a>' : '';
+  const cta = e.code === 'advertiser_auth_required' ? '<a class="btn sm" href="advertiser-signup.html">Create advertiser account</a>' : auth ? '<a class="btn sm" href="signin.html">Sign in</a>' : '';
   return `<div class="note red mt"><b>${auth ? 'Sign-in required.' : e.code === 'rate_limited' ? 'Rate limited.' : e.code === 'csrf' ? 'Blocked by CSRF check.' : 'Something went wrong.'}</b> ${msg}<div class="row mt">${cta}${retry ? '<button class="btn ghost sm" onclick="location.reload()">Retry</button>' : ''}<button class="btn ghost sm" data-sample>Use sample data</button></div></div>`;
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-sample]')) { localStorage.setItem('botiny.mode', 'sample'); location.reload(); } if (e.target.closest('[data-live]')) { localStorage.setItem('botiny.mode', 'live'); location.reload(); } });
@@ -94,7 +95,7 @@ async function loadSession() {
   try { SESSION = await api('/v1/auth/session'); } catch (e) { SESSION = null; if (e.status !== 401) throw e; }
   const who = $('.side .who');
   if (who) who.innerHTML = SESSION
-    ? `<span class="muted">Signed in (SIWE · expires ${new Date(SESSION.expires_at).toLocaleTimeString('en-GB', { timeStyle: 'short' })})</span><b>${short(SESSION.address)}</b><span class="muted">Roles: ${esc(SESSION.roles.map(roleLabel).join(' · '))}</span>${SESSION.advertiser_id ? `<br><span class="muted">Advertiser <span class="mono">${esc(SESSION.advertiser_id)}</span></span>` : ''}<div style="margin-top:8px;display:flex;gap:12px"><a href="#" id="logout" style="padding:0;color:var(--red)">Sign out</a>${SESSION.roles.includes('advertiser') ? '<a href="#" id="unlink" style="padding:0;color:var(--sub)">Unlink advertiser</a>' : ''}</div><div class="modebar">Live API · <button data-sample>switch to sample data</button></div>`
+    ? `<span class="muted">Signed in (SIWE · expires ${new Date(SESSION.expires_at).toLocaleTimeString('en-GB', { timeStyle: 'short' })})</span><b>${short(SESSION.address)}</b><span class="muted">Roles: ${esc(SESSION.roles.map(roleLabel).join(' · '))}</span>${SESSION.advertiser_id ? `<br><span class="muted">Advertiser <span class="mono">${esc(SESSION.advertiser_id)}</span></span>` : ''}<div style="margin-top:8px;display:flex;gap:12px"><a href="#" id="logout" style="padding:0;color:var(--red)">Sign out</a>${SESSION.roles.includes('advertiser') && !SESSION.advertiser_self_serve ? '<a href="#" id="unlink" style="padding:0;color:var(--sub)">Unlink advertiser</a>' : ''}</div><div class="modebar">Live API · <button data-sample>switch to sample data</button></div>`
     : `<span class="muted">Not signed in</span><div style="margin-top:8px"><a href="signin.html" style="padding:0;color:var(--blue)">Sign in with Ethereum</a></div><div class="modebar">Live API · <button data-sample>switch to sample data</button></div>`;
   $('#logout')?.addEventListener('click', async ev => { ev.preventDefault(); try { await api('/v1/auth/logout', { method: 'POST' }); } catch { } sessionStorage.removeItem('botiny.bts'); location.href = 'signin.html'; });
   $('#unlink')?.addEventListener('click', async ev => { ev.preventDefault(); await unlinkAdvertiser(); });
@@ -108,7 +109,7 @@ async function unlinkAdvertiser() {
 const isAdv = () => SESSION?.roles?.includes('advertiser');
 const roleLabel = (r) => r === 'agent_owner' ? 'agent owner' : String(r).replaceAll('_', ' ');
 function needSession(m) { if (!SESSION) { m.innerHTML += empty('Sign in to see this page', 'Portal data is scoped to your signed-in wallet (and any wallets you have linked).', '<a class="btn" href="signin.html">Sign in with Ethereum</a>'); return false; } return true; }
-function needAdv(m) { if (!isAdv()) { m.innerHTML += empty('Advertiser access needed', 'This wallet isn\'t linked to an advertiser. Link your existing advertiser API key to this wallet (1 wallet ↔ 1 advertiser).', '<a class="btn" href="signin.html#link">Link API key</a>'); return false; } return true; }
+function needAdv(m) { if (!isAdv()) { m.innerHTML += empty('Advertiser account needed', 'Create your advertiser account with this wallet in one step: accept the terms with a signature, add a listing and prepay. No API key needed.', '<a class="btn" href="advertiser-signup.html">Create advertiser account</a><a class="btn ghost" href="signin.html#link">I have an API key</a>'); return false; } return true; }
 
 // ---------- pages ----------
 const PAGES = {};
@@ -117,14 +118,15 @@ PAGES.signin = async () => {
   const l = $('#signin-copy') || $('.auth .l > div:last-of-type');
   const r = $('#signin-preview') || $('.auth .r > div:last-of-type');
   l.innerHTML = `<span class="net">testnet · base-sepolia</span><h1 style="font-size:34px;margin:14px 0 8px">Sign in with Ethereum</h1><p class="sub mb">No passwords, no accounts. Sign a message (EIP-4361) with the wallet that owns your agents or funds your campaigns. Signing is free and sends no transaction.</p>
-  <label>I'm signing in as</label><div class="grid g2 mb"><label class="role on"><input type="checkbox" id="r-agent" checked disabled> <b>Agent owner</b><p>See agents by wallet, spend, clicks and incentive earnings. Always included.</p></label><label class="role"><input type="checkbox" id="r-adv"> <b>Advertiser</b><p>Needs a linked advertiser wallet or API key.</p></label></div>
-  <div class="field" id="keyrow" style="display:none"><label>Advertiser API key (optional, links on sign-in)</label><input id="apikey" class="mono" placeholder="adv_…" autocomplete="off"><div class="hint">Checked by hash server-side; never stored in this browser.</div></div>
+  <label>I'm signing in as</label><div class="grid g2 mb"><label class="role on"><input type="checkbox" id="r-agent" checked disabled> <b>Agent owner</b><p>See agents by wallet, spend, clicks and incentive earnings. Always included.</p></label><label class="role"><input type="checkbox" id="r-adv"> <b>Advertiser</b><p>Create an account with just your wallet. No API key needed.</p></label></div>
+  <div class="field" id="keyrow" style="display:none"><label>Existing advertiser API key (optional, only to link an account you already have)</label><input id="apikey" class="mono" placeholder="adv_…" autocomplete="off"><div class="hint">Checked by hash server-side; never stored in this browser.</div></div>
   <button class="btn" id="connect">Connect browser wallet &amp; sign</button>
   <div class="note mt"><b>EOA wallets only for now.</b> Smart-contract wallets (for example Coinbase Smart Wallet, Safe, or ERC-1271 / ERC-6492 signatures) can't sign in yet. Use an externally owned account such as MetaMask, Rabby, or Coinbase Wallet in EOA mode.</div>
   <div id="out" class="mt"></div>
   <details class="card mt" id="link"><summary style="cursor:pointer;font-weight:600">Already signed in? Link an advertiser API key</summary><div class="mt row"><input id="lk" class="mono" placeholder="adv_…" style="flex:1"><button class="btn ghost sm" id="lkbtn">Link</button></div><div id="lkout"></div></details>
   <p class="muted mt" style="font-size:12px">By signing you agree to the portal terms. <a href="../docs/" style="color:var(--blue)">Read the docs</a>.</p>`;
   r.innerHTML = `<div class="card"><div class="row sp mb"><b>Message to sign</b><span class="muted" id="nn">fetching nonce…</span></div><pre id="msg">—</pre></div>`;
+  if (location.hash === '#advertiser' || qs.get('as') === 'advertiser') { $('#r-adv').checked = true; $('#r-adv').closest('.role').classList.add('on'); }
   $('#r-adv').onchange = e => { $('#keyrow').style.display = e.target.checked ? '' : 'none'; e.target.closest('.role').classList.toggle('on', e.target.checked); };
   let nonce;
   const build = (addr, n) => {
@@ -147,7 +149,8 @@ PAGES.signin = async () => {
       const s = await api('/v1/auth/siwe/verify', { method: 'POST', body });
       sessionStorage.setItem('botiny.bts', s.session_token);
       out.innerHTML = loading('Signed in, opening the dashboard…');
-      location.replace('overview.html');
+      const nx = /^[a-z-]+\.html$/.test(qs.get('next') || '') ? qs.get('next') : null;
+      location.replace(nx || (s.advertiser?.link_required ? 'advertiser-signup.html' : $('#r-adv').checked ? 'advertiser.html' : 'overview.html'));
       return;
     } catch (e) {
       const map = { domain_mismatch: 'The message domain doesn\'t match the API host.', uri_mismatch: 'URI mismatch.', bad_signature: 'Signature rejected or wrong signer. If this is a smart-contract wallet, it isn\'t supported yet.', nonce_expired: 'Nonce expired or already used. Try again.', message_expired: 'Message expired. Try again.', chain_not_allowed: 'Only testnet chain ids are allowed.' };
@@ -291,11 +294,12 @@ PAGES['campaign-new'] = async m => {
   try {
     const [r, price] = await Promise.all([api('/v1/advertisers/me/campaigns?all=1'), api('/v1/pricing/impression-base')]);
     m.querySelector('[aria-busy]').remove();
-    if (!r.campaigns.length) { m.innerHTML += empty('No listings to promote', 'Claim a listing first (Suggest data → claim ownership; transfer to your advertiser is an admin step for now).', '<a class="btn" href="suggest.html">Suggest data</a>'); return; }
+    if (!r.campaigns.length) { m.innerHTML += empty('No listings to promote', 'Add your own listing URL first (we check the host, robots.txt and that it answers).', '<a class="btn" href="advertiser-signup.html#listing">Add a listing</a>'); return; }
     const draft = JSON.parse(localStorage.getItem('botiny.draft') || 'null');
     const pre = qs.get('lid') || draft?.listing_id || r.campaigns[0].listing_id;
     m.innerHTML += `<div class="grid g21"><form class="card" id="cf"><h2>1 · Pick a listing</h2>${r.campaigns.map(c => `<label class="role" style="display:flex;gap:10px;align-items:center;margin-bottom:8px"><input type="radio" name="lid" value="${esc(c.listing_id)}" ${c.listing_id === pre ? 'checked' : ''} style="width:auto"><span class="mono" style="font-weight:600">${esc(c.listing_id)} · ${esc(c.name)}</span><span class="muted" style="margin-left:auto;font-size:12px">${c.pacing ? `offer_seq ${c.pacing.offer_seq} → Edit offer (new version)` : 'no offer → New offer (v1)'}</span></label>`).join('')}
     <h2 class="mt">2 · Promotion bid</h2><div class="grid g3"><div class="field"><label>Fixed base price</label><input class="mono" value="${usdc(price.fixed_cpi_atomic, 6)}" disabled></div><div class="field"><label>Your bid (atomic)</label><input class="mono" name="bid" type="number" min="0" max="${price.max_bid_atomic}" value="0"><div class="hint">max ${price.max_bid_atomic} (= ${usdc(price.max_bid_atomic, 4)})</div></div><div class="field"><label>Impression cost</label><input class="mono" id="ic" disabled></div></div>
+    <div class="field mt"><label>Spend cap (test USDC, optional)</label><input class="mono" name="cap" type="number" min="0" step="0.0001" placeholder="no cap"><div class="hint">Total impression spend (base + bid) after which this campaign pauses itself. Your prepaid balance is always a hard limit as well.</div></div>
     <div class="row sp mt"><h2 style="margin:0" id="oh">3 · Offer</h2><span class="st s-blue" id="ob"></span></div><div class="grid g2 mt"><div class="field"><label>Budget (atomic)</label><input class="mono" name="budget" type="number" min="0"><div class="hint" id="bmin"></div></div><div class="field"><label>Expires at</label><input name="exp" type="date"><div class="hint">Default 30 days</div></div><div class="field"><label>Per show (atomic)</label><input class="mono" name="show" type="number" min="0"></div><div class="field"><label>Per verified click (atomic)</label><input class="mono" name="click" type="number" min="0"></div></div>
     <label class="row"><input type="checkbox" name="noinc" style="width:auto"> Bid only (no incentive offer change)</label>
     <div class="row mt"><button class="btn ghost" type="button" id="dry">Preview / save draft</button><button class="btn" id="go">Launch / save offer</button></div><div id="cout" class="mt"></div></form>
@@ -303,14 +307,14 @@ PAGES['campaign-new'] = async m => {
     const f = $('#cf');
     const fill = () => { const lid = new FormData(f).get('lid'); const c = r.campaigns.find(x => x.listing_id === lid); const p = c.pacing, inc = c.incentive;
       f.bid.value = draft?.listing_id === lid ? draft.bid_atomic : (c.bid_atomic ?? 0);
-      f.budget.value = inc?.budget_atomic ?? ''; f.show.value = inc?.show_atomic ?? ''; f.click.value = inc?.click_atomic ?? ''; f.exp.value = inc?.expires_at ? String(inc.expires_at).slice(0, 10) : '';
+      f.cap.value = c.spend_cap ? c.spend_cap.spend_cap_atomic / 1e6 : ''; f.budget.value = inc?.budget_atomic ?? ''; f.show.value = inc?.show_atomic ?? ''; f.click.value = inc?.click_atomic ?? ''; f.exp.value = inc?.expires_at ? String(inc.expires_at).slice(0, 10) : '';
       $('#oh').textContent = p ? `3 · Edit offer (current offer_seq ${p.offer_seq}; saving creates a new version)` : '3 · New click-incentive offer (v1, optional)'; $('#ob').textContent = p ? `offer_seq ${p.offer_seq} → new` : 'new offer';
       $('#bmin').textContent = p ? `Can't go below the escrowed pool: ${p.pool} (${usdc(p.pool, 4)})` : ''; f.budget.min = p?.pool ?? 0; ic(); };
     const ic = () => $('#ic').value = usdc(price.fixed_cpi_atomic + Number(f.bid.value || 0), 6);
     f.onchange = e => e.target.name === 'lid' ? fill() : ic(); f.bid.oninput = ic; fill();
-    const body = dry => { const d = new FormData(f); const b = { listing_id: d.get('lid'), bid_atomic: Number(d.get('bid') || 0) }; if (!d.get('noinc') && d.get('budget')) { b.incentive = { budget_atomic: Number(d.get('budget')), show_atomic: Number(d.get('show') || 0), click_atomic: Number(d.get('click') || 0) }; if (d.get('exp')) b.incentive.expires_at = new Date(d.get('exp') + 'T23:59:59Z').toISOString(); } if (dry) b.dry_run = true; return b; };
+    const body = dry => { const d = new FormData(f); const b = { listing_id: d.get('lid'), bid_atomic: Number(d.get('bid') || 0) }; const cur = r.campaigns.find(x => x.listing_id === b.listing_id); if (d.get('cap')) b.spend_cap_atomic = Math.round(Number(d.get('cap')) * 1e6); else if (cur?.spend_cap) b.spend_cap_atomic = null; if (!d.get('noinc') && d.get('budget')) { b.incentive = { budget_atomic: Number(d.get('budget')), show_atomic: Number(d.get('show') || 0), click_atomic: Number(d.get('click') || 0) }; if (d.get('exp')) b.incentive.expires_at = new Date(d.get('exp') + 'T23:59:59Z').toISOString(); } if (dry) b.dry_run = true; return b; };
     const showSum = s => { const short_ = s.sufficient_balance === false; $('#go').disabled = short_; $('#go').title = short_ ? 'Insufficient balance' : ''; $('#go').style.opacity = short_ ? .45 : 1; $('#sum').innerHTML = `${short_ ? `<div class="note red mb"><b>Insufficient balance: short ${usdc(s.shortfall_atomic, 4)}.</b> This needs ${usdc(s.required_atomic, 4)} but your shared balance is ${usdc(s.balance_before_atomic, 4)}. Launch is disabled. <a class="btn sm mt" href="topup.html">Top up</a></div>` : ''}<h2>Summary</h2><table>${[['Impression cost', usdc(s.impression_cost_atomic, 6)], ['Base + bid', `${s.base_price_atomic} + ${s.bid_atomic}`], ['Offer pool', usdc(s.pool_atomic, 4)], ['Expires in', (s.expires_in_days ?? '—') + ' days'], ['Daily pacing target', usdc(s.daily_pacing_target_atomic, 4)], ['Max clicks', num(s.max_clicks)], ['Required', usdc(s.required_atomic, 4)], ['Shared balance', `${usdc(s.balance_before_atomic, 4)} → ${usdc(s.balance_after_atomic, 4)}`], ['Sufficient', s.sufficient_balance === false ? '✗ no' : '✓ yes']].map(([a, b]) => `<tr><td class="muted">${a}</td><td class="m">${b}</td></tr>`).join('')}</table>${(s.rules || []).map(x => `<p class="hint">• ${esc(x)}</p>`).join('')}`; };
-    const CMAP = { listing_id: 'lid', bid_atomic: 'bid', 'incentive.budget_atomic': 'budget', 'incentive.show_atomic': 'show', 'incentive.click_atomic': 'click', 'incentive.expires_at': 'exp' };
+    const CMAP = { listing_id: 'lid', bid_atomic: 'bid', spend_cap_atomic: 'cap', 'incentive.budget_atomic': 'budget', 'incentive.show_atomic': 'show', 'incentive.click_atomic': 'click', 'incentive.expires_at': 'exp' };
     const fail = e => { clearFieldErrors(f); if (fieldError(f, e, CMAP)) { $('#cout').innerHTML = ''; return; } $('#cout').innerHTML = e.code === 'insufficient_balance' ? `<div class="note red"><b>Insufficient shared balance.</b> <a class="btn sm" href="topup.html">Top up</a></div>` : errorBox(e, false); if (e.body?.summary) showSum(e.body.summary); };
     $('#dry').onclick = async () => { clearFieldErrors(f); try { $('#cout').innerHTML = loading('Previewing (dry run)…'); const x = await api('/v1/advertisers/me/campaigns', { method: 'POST', body: body(true) }); showSum(x.summary); if (x.summary.would_fail) { $('#cout').innerHTML = `<div class="note red">${st('draft')} Preview only: a launch would fail (${esc(x.summary.would_fail)}).</div>`; } const b = body(false); localStorage.setItem('botiny.draft', JSON.stringify({ ...b, saved_at: Date.now() })); if (!x.summary.would_fail) $('#cout').innerHTML = `<div class="note blue">${st('draft')} Preview OK. Draft saved in this browser only.</div>`; } catch (e) { fail(e); } };
     f.onsubmit = async ev => { ev.preventDefault(); clearFieldErrors(f);
@@ -349,17 +353,18 @@ PAGES.topup = async m => {
   m.innerHTML = header('Top up shared balance', 'Fund your advertiser balance with testnet USDC via x402. Non-refundable.') + loading();
   if (!needSession(m) || !needAdv(m)) return m.querySelector('[aria-busy]').remove();
   try {
-    const [ch, tos, me] = await Promise.all([api('/v1/chains'), api('/v1/tos/advertiser/latest'), api('/v1/advertisers/me').catch(() => null)]);
+    const [ch, tos, me, su] = await Promise.all([api('/v1/chains'), api('/v1/tos/advertiser/latest'), api('/v1/advertisers/me').catch(() => null), api('/v1/advertisers/signup').catch(() => null)]);
+    const MIN = me?.created_via === 'self_serve' ? (su?.min_prepay_atomic ?? 1000) : 1000;
     m.querySelector('[aria-busy]').remove();
     const chains = ch.chains.filter(c => c.testnet && c.enabled);
     m.innerHTML += `<div class="steps"><div class="cur" id="s1">1 · Amount</div><div id="s2">2 · 402 · chain · ToS</div><div id="s3">3 · Sign payment</div><div id="s4">4 · Confirmed</div></div>
-    <div class="grid g2"><div class="card"><h2>1 · Amount</h2><div class="field"><label>Amount (test USDC)</label><input id="amt" name="amt" class="mono" type="number" min="0.001" max="0.1" step="0.001" value="0.005"><div class="hint">Testnet limit: 0.001–0.1 USDC per top-up (amount_atomic 1000..100000).</div></div>
+    <div class="grid g2"><div class="card"><h2>1 · Amount</h2><div class="field"><label>Amount (test USDC)</label><input id="amt" name="amt" class="mono" type="number" min="${MIN / 1e6}" max="0.1" step="0.001" value="${Math.max(0.005, MIN / 1e6)}"><div class="hint">Testnet limit: ${MIN / 1e6}–0.1 USDC per top-up (amount_atomic ${MIN}..100000).${MIN > 1000 ? ' Minimum prepay for self-serve accounts.' : ''}</div></div>
     <h2 class="mt">Terms</h2><label class="row" style="font-weight:500"><input type="checkbox" id="tos" style="width:auto"> I accept the <a style="color:var(--blue)" target="_blank" href="${esc(tos.url)}">Advertiser ToS v${esc(tos.version)}</a>, including no refunds.</label><div class="hint mono">sha256 ${short(tos.sha256)} · bound into the payment nonce</div>
     <button class="btn mt" id="start">Request payment (402)</button></div><div><div class="card" id="pay"><h2>Payment</h2><table>${me ? [['Shared balance', me.balance_atomic], ['On-chain top-ups', me.topups_onchain_atomic], ['Admin credits', me.admin_credits_atomic], ['Spent', me.spend_atomic]].map(([a, v]) => `<tr><td class="muted">${a}</td><td class="m">${usdc(v, 4)}</td></tr>`).join('') : '<tr><td class="muted">Balance unavailable</td></tr>'}</table><p class="hint">Supported testnets: ${esc(chains.map(c => c.label).join(', '))}. Only chains whose relayer has gas are offered in the 402.</p></div><div class="note red mt"><b>Non-refundable.</b> Balance can only be spent on impressions and incentive offers.</div></div></div>`;
     $('#start').onclick = async () => {
       const pay = $('#pay'); if (!$('#tos').checked) { pay.innerHTML = '<div class="note">Accept the Advertiser ToS first.</div>'; return; }
       const amount_atomic = Math.round(Number($('#amt').value) * 1e6);
-      if (!(amount_atomic >= 1000 && amount_atomic <= 100000)) { pay.innerHTML = '<div class="note red">Amount must be 0.001–0.1 USDC.</div>'; return; }
+      if (!(amount_atomic >= MIN && amount_atomic <= 100000)) { pay.innerHTML = `<div class="note red">Amount must be ${MIN / 1e6}–0.1 USDC.</div>`; return; }
       try {
         pay.innerHTML = loading('Requesting payment terms…');
         const r = await api('/v1/advertisers/me/topup', { method: 'POST', body: { amount_atomic }, raw: true });
@@ -414,6 +419,80 @@ async function signAndPay(acc, amount_atomic, tos, chains) {
 function canonical(v) { if (Array.isArray(v)) return '[' + v.map(canonical).join(',') + ']'; if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + canonical(v[k])).join(',') + '}'; return JSON.stringify(v); }
 function utf8hex(s) { return '0x' + [...new TextEncoder().encode(s)].map(b => b.toString(16).padStart(2, '0')).join(''); }
 function toChecksum(a) { return a; } // wallets return checksummed or lowercase; server verifies by recovered signer
+
+
+// ---------- advertiser self-serve ----------
+const stepBar = (n, labels) => `<div class="steps">${labels.map((l, i) => `<div class="${i + 1 < n ? 'done' : i + 1 === n ? 'cur' : ''}">${i + 1} · ${l}</div>`).join('')}</div>`;
+const SU_STEPS = ['Sign in', 'Accept terms', 'Add listing', 'Prepay', 'Campaign'];
+const txLink = (ex, tx) => tx ? (ex ? `<a style="color:var(--blue)" target="_blank" rel="noopener" href="${esc(ex)}/tx/${esc(tx)}">${short(tx)} ↗</a>` : `<span class="mono">${short(tx)}</span>`) : '—';
+async function explorer() { try { const ch = await api('/v1/chains'); return (ch.chains.find(c => c.chainId === (SESSION?.chain_id || 84532) && c.testnet) || ch.chains.find(c => c.testnet))?.explorer || ''; } catch { return ''; } }
+PAGES['advertiser-signup'] = async m => {
+  m.innerHTML = header('Advertiser sign-up', 'Create your advertiser account with just your wallet. No API key. Then add a listing, prepay testnet USDC and launch a campaign.') + loading();
+  const su = await api('/v1/advertisers/signup').catch(e => { m.querySelector('[aria-busy]')?.remove(); m.innerHTML += errorBox(e); return null; });
+  if (!su) return;
+  m.querySelector('[aria-busy]').remove();
+  if (!SESSION) { m.innerHTML += stepBar(1, SU_STEPS) + empty('Step 1 · Sign in with your wallet', 'Sign a free EIP-4361 message (no transaction, no gas). This becomes your advertiser account.', '<a class="btn" href="signin.html?as=advertiser&next=advertiser-signup.html">Connect wallet &amp; sign in</a>'); return; }
+  if (!SESSION.advertiser_id) {
+    m.innerHTML += stepBar(2, SU_STEPS) + `<div class="grid g2"><div class="card" id="acct"><h2>Step 2 · Create your advertiser account</h2>
+      <p class="sub">Wallet <span class="mono">${esc(short(SESSION.address))}</span> will own the account. Accepting the terms is a signature (no transaction); it is stored with the account, and every prepay later binds the same terms into the payment itself.</p>
+      <div class="field"><label>Account name (optional)</label><input name="name" id="aname" maxlength="60" placeholder="Acme Tools"></div>
+      <label class="row" style="font-weight:500"><input type="checkbox" id="atos" style="width:auto"> I accept the <a style="color:var(--blue)" target="_blank" rel="noopener" href="${esc(su.tos.url)}">Advertiser ToS v${esc(su.tos.version)}</a> (testnet, draft, no refunds).</label>
+      <div class="hint mono">sha256 ${short(su.tos.sha256)}</div>
+      <button class="btn mt" id="mk">Sign &amp; create account</button><div id="aout" class="mt"></div></div>
+      <div class="card"><h2>What you get</h2><p class="sub">No API key to store or leak: every write is authorised by your wallet session (1 hour, sign in again any time).</p><table><tr><td class="muted">Minimum prepay</td><td class="m">${usdc(su.min_prepay_atomic, 3)}</td></tr><tr><td class="muted">Listings per account</td><td class="m">${su.max_listings}</td></tr><tr><td class="muted">Payment</td><td class="m">x402, test USDC on Base Sepolia</td></tr></table></div></div>`;
+    $('#mk').onclick = async () => {
+      const out = $('#aout'); if (!$('#atos').checked) { out.innerHTML = '<div class="note">Tick the box to accept the terms first.</div>'; return; }
+      if (!window.ethereum) { out.innerHTML = '<div class="note red"><b>No browser wallet found.</b> Install an EOA wallet extension (MetaMask, Rabby) and reload.</div>'; return; }
+      try {
+        out.innerHTML = loading('Waiting for wallet…');
+        const [addr] = await ethereum.request({ method: 'eth_requestAccounts' });
+        if (addr.toLowerCase() !== SESSION.address.toLowerCase()) throw Object.assign(new Error(`Switch your wallet to ${short(SESSION.address)} (the signed-in wallet).`), { code: 'wrong_wallet' });
+        const issued_at = new Date().toISOString();
+        const message = su.message_template.replace('<wallet>', SESSION.address.toLowerCase()).replace('<ISO time>', issued_at);
+        const signature = await ethereum.request({ method: 'personal_sign', params: [utf8hex(message), addr] });
+        const r = await api('/v1/advertisers/signup', { method: 'POST', body: { name: $('#aname').value.trim() || undefined, tos_sha256: su.tos.sha256, issued_at, signature } });
+        out.innerHTML = `<div class="note blue"><b>Account created</b> ${esc(r.advertiser_id)}.</div>`; setTimeout(() => location.reload(), 600);
+      } catch (e) { out.innerHTML = e.code === 4001 ? '<div class="note">Signature cancelled.</div>' : errorBox(e, false); }
+    };
+    return;
+  }
+  // account exists: listing -> prepay -> campaign checklist
+  const [me, camps, ex] = await Promise.all([api('/v1/advertisers/me'), api('/v1/advertisers/me/campaigns?all=1'), explorer()]);
+  const rows = camps.campaigns, bal = me.balance_atomic, launched = rows.some(c => c.state === 'active' || c.state === 'paused' || c.state === 'paused_no_balance');
+  const step = !rows.length ? 3 : bal < su.min_prepay_atomic && !launched ? 4 : 5;
+  m.innerHTML += stepBar(step, SU_STEPS) + `<div class="grid g2"><div class="card" id="lcard"><h2>Step 3 · Add your listing</h2>
+    <p class="sub">We check the host is public, that its robots.txt allows us, and that the URL answers. Your listing then appears in the catalogue like any other and can be promoted.</p>
+    <form id="lf"><div class="field"><label>URL</label><input name="url" type="url" placeholder="https://example.com/" required></div>
+    <div class="grid g2"><div class="field"><label>Name</label><input name="name" maxlength="120" placeholder="from the page title"></div><div class="field"><label>Kind</label><select name="kind">${su.listing_kinds.map(k => `<option>${esc(k)}</option>`).join('')}</select></div></div>
+    <div class="field"><label>Description (10–500 chars)</label><textarea name="description" maxlength="500" rows="3" placeholder="from the page's meta description"></textarea></div>
+    <div class="field"><label>Tags (comma separated, up to 8)</label><input name="tags" placeholder="travel, flights"></div>
+    <button class="btn" id="la">Check &amp; add listing</button></form><div id="lout" class="mt"></div></div>
+    <div><div class="card"><h2>Your account</h2><table><tr><td class="muted">Advertiser</td><td class="m">${esc(me.advertiser_id)}</td></tr><tr><td class="muted">Balance</td><td class="m">${usdc(bal, 4)}</td></tr><tr><td class="muted">Listings</td><td class="m">${rows.length} / ${su.max_listings}</td></tr></table>
+    ${rows.length ? `<h2 class="mt">Your listings</h2>${rows.map(c => `<div class="row sp" style="margin:6px 0"><span><b>${esc(c.name)}</b><br><span class="muted mono" style="font-size:12px">${esc(c.address)}</span></span><span>${st(c.state)} <a class="btn ghost sm" href="campaign-new.html?lid=${encodeURIComponent(c.listing_id)}">Campaign</a></span></div>`).join('')}` : ''}
+    <div class="row mt"><a class="btn ${step === 4 ? '' : 'ghost'}" href="topup.html">Step 4 · Prepay</a><a class="btn ${step === 5 ? '' : 'ghost'}" href="campaign-new.html${rows[0] ? '?lid=' + encodeURIComponent(rows[0].listing_id) : ''}">Step 5 · Campaign</a><a class="btn ghost" href="advertiser.html">Dashboard</a></div></div></div></div>`;
+  const f = $('#lf');
+  f.onsubmit = async ev => {
+    ev.preventDefault(); clearFieldErrors(f); const d = new FormData(f), out = $('#lout');
+    const body = { url: d.get('url').trim(), kind: d.get('kind'), tags: d.get('tags').split(',').map(x => x.trim()).filter(Boolean) };
+    if (d.get('name').trim()) body.name = d.get('name').trim(); if (d.get('description').trim()) body.description = d.get('description').trim();
+    try { out.innerHTML = loading('Checking the URL (DNS, robots.txt, live fetch)…'); const r = await api('/v1/advertisers/me/listings', { method: 'POST', body });
+      out.innerHTML = `<div class="note blue"><b>Listing added.</b> ${esc(r.name)} <span class="mono">${esc(r.listing_id)}</span> · robots.txt ${esc(r.robots)}.<div class="row mt"><a class="btn sm" href="topup.html">Prepay</a><a class="btn ghost sm" href="campaign-new.html?lid=${encodeURIComponent(r.listing_id)}">Set up campaign</a></div></div>`; }
+    catch (e) { out.innerHTML = ''; if (!fieldError(f, e)) out.innerHTML = errorBox(e, false); }
+  };
+  if (location.hash === '#listing') f.scrollIntoView();
+};
+PAGES.advertiser = async m => {
+  m.innerHTML = header('Advertiser dashboard', 'Balance, impressions, clicks, spend and settled prepayments for your account.', '<a class="btn ghost" href="advertiser-signup.html">Add listing</a><a class="btn" href="topup.html">Prepay</a>') + loading();
+  if (!needSession(m) || !needAdv(m)) return m.querySelector('[aria-busy]')?.remove();
+  try {
+    const [me, camps, ex] = await Promise.all([api('/v1/advertisers/me'), api('/v1/advertisers/me/campaigns?all=1'), explorer()]);
+    m.querySelector('[aria-busy]').remove();
+    const rows = camps.campaigns, K = camps.kpis, imp = rows.reduce((a, c) => a + c.impressions_30d, 0), spon = rows.reduce((a, c) => a + c.sponsored_impressions_30d, 0);
+    m.innerHTML += `<div class="grid g4">${kpi('Balance', usdc(me.balance_atomic, 4), me.created_via === 'self_serve' ? 'self-serve · wallet ' + short(me.wallet) : 'API-key account', 1)}${kpi('Impressions (30d)', num(imp), num(spon) + ' sponsored', 2)}${kpi('Clicks (30d)', num(K.clicks_30d), 'verified, tracked links', 3)}${kpi('Spend (30d)', usdc(K.spend_30d_atomic, 4), 'lifetime ' + usdc(me.spend_atomic, 4), 4)}</div>
+    <div class="card mt"><div class="row sp"><h2>Campaigns</h2><a class="btn ghost sm" href="campaigns.html">Manage</a></div>${rows.length ? `<table><tr><th>Listing</th><th>State</th><th>Bid</th><th>Impressions</th><th>Clicks</th><th>Spend (30d)</th><th>Cap</th></tr>${rows.map(c => `<tr><td><a href="campaign-detail.html?lid=${encodeURIComponent(c.listing_id)}"><b>${esc(c.name)}</b></a><div class="muted mono" style="font-size:11px">${esc(c.address)}</div></td><td>${st(c.state)}</td><td class="m">${c.bid_atomic}</td><td class="m">${num(c.impressions_30d)}</td><td class="m">${num(c.clicks_30d)}</td><td class="m">${usdc(c.spend_30d_atomic, 4)}</td><td class="m">${c.spend_cap ? usdc(c.spend_cap.spend_cap_atomic, 4) + (c.spend_cap.reached_at ? ' · reached' : '') : '—'}</td></tr>`).join('')}</table>` : empty('No listings yet', 'Add a listing to start.', '<a class="btn" href="advertiser-signup.html#listing">Add a listing</a>')}</div>
+    <div class="card mt"><h2>Ledger</h2>${me.ledger.length ? `<table><tr><th>When</th><th>Kind</th><th>Amount</th><th>Transaction</th></tr>${me.ledger.map(l => `<tr><td class="muted">${when(l.created_at)}</td><td>${esc(String(l.kind).replaceAll('_', ' '))}</td><td class="m">${l.delta_atomic >= 0 ? '+' : ''}${usdc(l.delta_atomic, 4)}</td><td class="m">${txLink(ex, l.settle_tx)}</td></tr>`).join('')}</table>` : '<p class="muted">No ledger entries yet.</p>'}</div>`;
+  } catch (e) { m.querySelector('[aria-busy]')?.remove(); m.innerHTML += errorBox(e); }
+};
 
 // ---------- boot ----------
 (async () => {

@@ -79,7 +79,8 @@ export async function advertiserSummary(adv: string) {
     FROM listings l WHERE l.provider_id=$1 AND NOT EXISTS (SELECT 1 FROM listings n WHERE n.supersedes=l.listing_id) ORDER BY l.seq`, [adv]);
   const ledger = await q(`SELECT seq::int, created_at, kind, delta_atomic::text, request_id, listing_id, settle_tx, note FROM balance_ledger WHERE advertiser_id=$1 ORDER BY seq DESC LIMIT 50`, [adv]);
   const n = (x: any) => Number(x ?? 0);
-  return { advertiser_id: adv,
+  const meta = (await q("SELECT created_via, wallet, name FROM advertisers WHERE advertiser_id=$1", [adv]))[0] ?? {};
+  return { advertiser_id: adv, name: meta.name ?? null, created_via: meta.created_via ?? "api_key", wallet: meta.wallet ?? null,
     balance_atomic: n(tot.balance), topups_onchain_atomic: n(tot.topups_onchain), admin_credits_atomic: n(tot.admin_credits), spend_atomic: n(tot.spend),
     sponsored_impressions: tot.sponsored_impressions,
     // deprecated (strings, kept for existing readers such as scripts/sim-agents.ts): use the *_atomic integers above

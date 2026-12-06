@@ -22,7 +22,7 @@ def api():
   ["Search credit key", "<code>Bearer bck_…</code>", "Search and MCP without per-call signing", "<code>POST /v1/credits/topup</code>"],
   ["Data feed key", "<code>Bearer bfk_…</code>", "Bulk catalogue feed", "<code>POST /v1/feed/subscribe</code>"],
   ["Portal session", "Cookie <code>botiny_session</code> or <code>Bearer bts_…</code>", "Agent owner and advertiser portal calls", "SIWE sign-in"],
-  ["Advertiser key", "<code>Bearer adv_…</code>", "Advertiser API", "Issued by operators"],
+  ["Advertiser key", "<code>Bearer adv_…</code>", "Advertiser API", "Optional, for scripts: issued by operators. Self-serve advertisers use a wallet session instead"],
   ["Signed agent request", "<code>X-Agent-Wallet</code> / <code>-Timestamp</code> / <code>-Signature</code>", "Click proofs, earnings", "Sign with the paying wallet"],
 ])}
 

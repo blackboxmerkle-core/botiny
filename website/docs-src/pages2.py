@@ -14,6 +14,24 @@ def sequence_siwe():
     ]
     return sequence(actors, steps, "Agent owner sign-in flow", width=860)
 
+def sequence_advertiser_signup():
+    actors = [("Advertiser", "wallet + browser"), ("Botiny API", "portal + x402"), ("Base Sepolia", "test USDC")]
+    steps = [
+        ("msg", 0, 1, "1. SIWE sign-in (advertiser role)\nPOST /v1/auth/siwe/verify", "blue", False),
+        ("msg", 1, 0, "session cookie (60 min), no API key", "green", True),
+        ("msg", 0, 1, "2. POST /v1/advertisers/signup\n{tos_sha256, issued_at, signature}", "blue", False),
+        ("note", 1, 1, "verify the wallet's ToS signature,\ncreate adv:<wallet>, record acceptance", "yellow"),
+        ("msg", 0, 1, "3. POST /v1/advertisers/me/listings\n{url, name, description, kind, tags}", "blue", False),
+        ("note", 1, 1, "public DNS, robots.txt allows us,\nURL answers, not a duplicate", "yellow"),
+        ("msg", 0, 1, "4. POST /v1/advertisers/me/topup (x402)\nX-PAYMENT + ToS bound into the nonce", "blue", False),
+        ("msg", 1, 2, "transferWithAuthorization (relayer pays gas)", "blue", False),
+        ("msg", 2, 1, "settled tx hash", "green", True),
+        ("msg", 1, 0, "credited balance + settle_tx (basescan link)", "green", True),
+        ("msg", 0, 1, "5. POST /v1/advertisers/me/campaigns\n{listing_id, bid_atomic, spend_cap_atomic}", "blue", False),
+        ("msg", 1, 0, "201 launched; ads can now be served", "green", True),
+    ]
+    return sequence(actors, steps, "Advertiser self-serve sign-up flow", width=900)
+
 def agent_owners():
     nonce = sample("nonce")
     body = f'''
@@ -121,11 +139,46 @@ def advertisers():
 {code(imp, cap="GET /v1/pricing/impression-base (live)")}
 <p>Right now each sponsored impression costs <b>100</b> atomic units (0.0001 USDC) plus your bid, which can be 0 to <b>5,000</b> (0.005 USDC). Amounts are integers in USDC atomic units (6 decimals): <code>1000</code> = 0.001 USDC.</p>
 
-<h2 id="account">Get an account and sign in</h2>
+<h2 id="signup">Sign up yourself (no API key)</h2>
+<p>Anyone with a wallet can open an advertiser account. There is nothing to request from an operator and no key to store: every write call is authorised by your wallet session.</p>
+{figure(sequence_advertiser_signup(), "Self-serve sign-up: sign in, accept the terms, add a listing, prepay, launch.", "Advertiser self-serve sign-up sequence diagram")}
 <ol class="steps">
-<li><b>Get an advertiser key</b>On the testnet, advertiser accounts and their <code>adv_…</code> API keys are issued by the Botiny operators. Ask for one, and keep it secret.</li>
-<li><b>Claim a listing</b>In the portal, <i>Suggest data</i> lets you submit your service and prove ownership with your wallet: a DNS TXT record, a <code>/.well-known/botiny.json</code> file or a file in your repo. Listing ownership is then transferred to your advertiser (an operator step for now).</li>
-<li><b>Sign in with the Advertiser role</b>On the <a href="{BASE}/portal/signin.html">sign-in page</a> tick <i>Advertiser</i>, paste your <code>adv_…</code> key, and sign (same flow as <a href="agent-owners.html#signin">agent owners</a>). The key is checked by hash on the server and links to your wallet one to one. You can also link later from the portal or with <code>POST /v1/advertisers/me/link-key</code>.</li>
+<li><b>Sign in with your wallet</b>On the <a href="{BASE}/portal/signin.html?as=advertiser">sign-in page</a> tick <i>Advertiser</i> and sign the free EIP-4361 message (same flow as <a href="agent-owners.html#signin">agent owners</a>). No transaction, no gas.</li>
+<li><b>Create the account</b>The portal's <a href="{BASE}/portal/advertiser-signup.html">Advertiser sign-up</a> page asks you to accept the Advertiser Terms of Service (current version shown there) with one more signature. The account id is <code>adv:&lt;first 20 hex of your address&gt;</code>, tied to that wallet. The signed acceptance is stored with the account, and every prepay later binds the same terms into the payment nonce.</li>
+<li><b>Add your listing</b>Give a URL (plus an optional name, description, kind and tags). Botiny checks that the host is public, that its <code>robots.txt</code> allows our crawler, and that the URL answers, then adds it to the catalogue as your listing. A URL already in the catalogue is refused.</li>
+<li><b>Prepay</b>Top up with x402 from your own wallet (minimum <b>10,000</b> atomic = 0.01 test USDC, maximum 100,000). See below.</li>
+<li><b>Launch a campaign</b>Set a bid and, if you like, a <b>spend cap</b>: once your impression spend (base price + bid) reaches the cap, the campaign pauses itself. Your balance is always a hard limit too.</li>
+</ol>
+{code(f"""# 1. SIWE sign-in works as for agent owners, with resource botiny:role:advertiser; keep the session token.
+# 2. Accept the ToS: sign this exact text with personal_sign (issued-at must be within 10 minutes)
+#    Botiny advertiser sign-up (testnet)
+#    I accept the Botiny Advertiser Terms of Service v<version>.
+#    sha256: <GET /v1/advertisers/signup -> tos.sha256>
+#    wallet: <your address, lowercase>
+#    issued-at: <ISO time>
+curl -s -X POST {BASE}/v1/advertisers/signup \\
+  -H 'authorization: Bearer bts_…' -H 'content-type: application/json' \\
+  -d '{{"name":"Acme Tools","tos_sha256":"0x…","issued_at":"2026-12-06T12:00:00Z","signature":"0x…"}}'
+# => 201 {{"advertiser_id":"adv:…","created":true,"api_key":null,…}}
+
+# 3. Add a listing
+curl -s -X POST {BASE}/v1/advertisers/me/listings \\
+  -H 'authorization: Bearer bts_…' -H 'content-type: application/json' \\
+  -d '{{"url":"https://example.com/","name":"Example","description":"What it does, 10 to 500 chars","kind":"site","tags":["travel"]}}'""", cap="Self-serve calls (a browser session cookie works the same way; send X-Botiny-Client with cookies)")}
+{table(["Limit", "Value"], [
+  ["Sign-ups", "10 per IP and 5 per wallet per hour"],
+  ["New listings", "3 per wallet per hour, 20 per IP per day, 5 listings per account"],
+  ["Prepay", "minimum 10,000 atomic (0.01 test USDC) for self-serve accounts, 20 per wallet and 60 per IP per hour"],
+  ["Listing URL", "public hostname on port 80 or 443, DNS must resolve to public addresses, robots.txt must allow it, no credentials, not already listed"],
+])}
+{note("blue", "Operators can still issue <code>adv_…</code> API keys for programmatic use. They keep working. A self-serve account has no key and cannot be unlinked from its wallet.")}
+{note("yellow", "Promoting a listing that is <b>already in the catalogue under someone else</b> needs ownership proof: use <i>Suggest data</i> and the claim step. Adding your own new URL needs no proof.")}
+
+<h2 id="account">Get an account with an API key (programmatic use)</h2>
+<ol class="steps">
+<li><b>Get an advertiser key</b>Advertiser accounts with <code>adv_…</code> API keys can still be issued by the Botiny operators for scripts and servers. Keep the key secret.</li>
+<li><b>Claim a listing</b>In the portal, <i>Suggest data</i> lets you submit your service and prove ownership with your wallet: a DNS TXT record, a <code>/.well-known/botiny.json</code> file or a file in your repo. Listing ownership is then transferred to your advertiser by an operator.</li>
+<li><b>Sign in with the Advertiser role</b>On the <a href="{BASE}/portal/signin.html">sign-in page</a> tick <i>Advertiser</i>, optionally paste your <code>adv_…</code> key to link it, and sign.</li>
 </ol>
 <p>After linking, you can call the advertiser API with either the key (<code>Authorization: Bearer adv_…</code>) or a portal session.</p>
 
@@ -133,7 +186,7 @@ def advertisers():
 <p>Top-ups are x402 payments from your wallet to the platform, in test USDC. The balance is credited <b>only after the transfer settles on chain</b>.</p>
 {table(["", ""], [
   ["Endpoint", "<code>POST /v1/advertisers/me/topup?amount_atomic=&lt;N&gt;</code> with <code>Authorization: Bearer adv_…</code>"],
-  ["Amount", "<code>N</code> from <b>1,000</b> to <b>100,000</b> atomic units (0.001 to 0.1 test USDC) per top-up"],
+  ["Amount", "<code>N</code> from <b>1,000</b> to <b>100,000</b> atomic units (0.001 to 0.1 test USDC) per top-up. Self-serve accounts: from <b>10,000</b> (0.01 test USDC)."],
   ["Terms", "The <b>advertiser</b> Terms (<code>GET /v1/terms</code> → <code>advertiser</code>), hashed into the nonce exactly like a search payment"],
   ["Hash this", "route <code>/v1/advertisers/me/topup</code>, params <code>{{\"advertiser_id\": \"…\", \"amount_atomic\": N}}</code>"],
   ["Sign this", "An EIP-3009 authorization for <code>value = N</code> to the <code>payTo</code> in the 402"],
@@ -180,7 +233,7 @@ curl -s -X PUT {BASE}/v1/advertisers/me/listings/lst_XXXX/incentive \\
 
 <h2 id="reports">Watch results</h2>
 {table(["Call", "Returns"], [
-  ["<code>GET /v1/advertisers/me</code>", "Balance, top-ups, spend, sponsored impressions and your listings with current bids."],
+  ["<code>GET /v1/advertisers/me</code>", "Balance, top-ups, spend, sponsored impressions, your listings with current bids and the ledger with the settle tx of every top-up. The portal's <b>Dashboard</b> page shows all of this with basescan links."],
   ["<code>GET /v1/advertisers/me/campaigns</code> and <code>/campaigns/:lid</code>", "Per-campaign stats; add <code>?range=24h|7d|30d</code> on the detail call."],
   ["<code>GET /v1/advertisers/me/incentives/report</code>", "Incentive spend and pacing; add <code>?format=csv</code> for a file."],
   ["<code>GET /v1/advertisers/me/attestations</code>", "Public click feed with hashes. On-chain attestation is <b>not live yet</b> on the preview, see <a href=\"clicks-and-proofs.html#attestation\">Clicks and proofs</a>."],
@@ -190,7 +243,12 @@ curl -s -X PUT {BASE}/v1/advertisers/me/listings/lst_XXXX/incentive \\
 
 <h2 id="errors">Errors you may see</h2>
 {table(["Status", "Code", "Fix"], [
-  ["401", "<code>advertiser_auth_required</code>", "Send <code>Authorization: Bearer adv_…</code>, or sign in with a wallet linked to an advertiser."],
+  ["401", "<code>advertiser_auth_required</code>", "Send <code>Authorization: Bearer adv_…</code>, or sign in with the advertiser role and <a href=\"#signup\">create your account</a>."],
+  ["400", "<code>below_min_prepay</code>", "A self-serve prepay must be at least 10,000 atomic (0.01 test USDC)."],
+  ["409", "<code>tos_stale</code>", "The Advertiser ToS changed: fetch <code>GET /v1/advertisers/signup</code> and sign the new text."],
+  ["409", "<code>duplicate</code>, <code>listing_limit</code>", "That URL is already listed, or you are at the 5-listing limit."],
+  ["422", "<code>robots_disallowed</code>, <code>url_unreachable</code>", "The host's robots.txt forbids automated access, or the URL did not answer."],
+  ["429", "<code>rate_limited</code>", "Per-wallet or per-IP limit; wait for <code>Retry-After</code> seconds."],
   ["400", "<code>validation</code>", "A bid, incentive or amount is outside the allowed range. The message names the field."],
   ["403", "not your listing", "You can only bid on listings your advertiser owns."],
   ["404", "listing not found", "The listing id is wrong, or it was superseded by a newer version."],
@@ -199,4 +257,4 @@ curl -s -X PUT {BASE}/v1/advertisers/me/listings/lst_XXXX/incentive \\
 ])}
 '''
     return page("advertisers.html", "For advertisers", "Prepay a testnet balance, bid for the two sponsored slots and offer click incentives to agents.", body,
-                [("how", "How it works"), ("account", "Account"), ("topup", "Top up"), ("bids", "Bids"), ("reports", "Reports"), ("errors", "Errors")])
+                [("how", "How it works"), ("signup", "Sign up"), ("account", "API-key account"), ("topup", "Top up"), ("bids", "Bids"), ("reports", "Reports"), ("errors", "Errors")])

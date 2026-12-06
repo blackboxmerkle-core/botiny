@@ -1,0 +1,183 @@
+// Self-serve advertiser sign-up: a wallet with a SIWE session creates its own advertiser account (no API key), accepts the
+// advertiser ToS with a signed message, adds its own listing (URL checked: public host, robots.txt, live) and sets an optional
+// spend cap. Everything after sign-up reuses the existing paths (advAuth session branch, createCampaign, x402 top-up).
+import express from "express";
+import { getAddress, verifyMessage } from "viem";
+import { pool } from "./db";
+import { sha256 } from "./canonical";
+import { audit } from "./wallets";
+import { clientIp } from "./bans";
+import { currentTos, tosInfo } from "./tos";
+import { insertListing } from "./listings";
+import { marketSeq, currentBid } from "./market";
+import { rateLimit, requireSession, validateSuggestionUrl, advertiserOfWallet, type Session } from "./portal";
+import { safeFetch } from "../../crawler/src/safe-fetch";
+import { assertPublicHost } from "../../crawler/src/suggest";
+import { robotsAllowed, waitForHost, UA } from "../../crawler/src/http";
+
+const q = async (sql: string, p: any[] = []) => (await pool.query(sql, p)).rows;
+const err = (status: number, message: string, code?: string, field?: string) => Object.assign(new Error(message), { status, code, ...(field ? { field } : {}) });
+const fail = (res: express.Response, e: any) => { if (e?.retryAfter) res.set("Retry-After", String(e.retryAfter)); res.locals.error = String(e?.message ?? e); res.status(e?.status ?? 500).json({ error: String(e?.message ?? e), ...(typeof e?.code === "string" ? { code: e.code } : {}), ...(e?.field ? { field: e.field } : {}), ...(e?.listing_id ? { listing_id: e.listing_id } : {}) }); };
+const h = (fn: (req: express.Request, res: express.Response) => Promise<any>) => async (req: express.Request, res: express.Response) => { try { await fn(req, res); } catch (e) { fail(res, e); } };
+const num = (name: string, d: number) => { const v = Number(process.env[name]); return Number.isFinite(v) && v > 0 ? v : d; };
+
+/** Limits (env-tunable). Testnet defaults. */
+export const limits = () => ({
+  min_prepay_atomic: num("SELF_SERVE_MIN_TOPUP_ATOMIC", 10_000),          // 0.01 test USDC minimum per prepay for self-serve advertisers
+  max_listings: num("SELF_SERVE_MAX_LISTINGS", 5),
+  signup_per_ip_hour: num("SELF_SERVE_SIGNUP_IP", 10), signup_per_wallet_hour: num("SELF_SERVE_SIGNUP_WALLET", 5),
+  listing_per_wallet_hour: num("SELF_SERVE_LISTING_WALLET", 3), listing_per_ip_day: num("SELF_SERVE_LISTING_IP", 20),
+  topup_per_wallet_hour: num("SELF_SERVE_TOPUP_WALLET", 20), topup_per_ip_hour: num("SELF_SERVE_TOPUP_IP", 60),
+  max_spend_cap_atomic: 1_000_000_000,
+});
+export const SIGNUP_WINDOW_MS = 10 * 60_000;
+export const LISTING_KINDS = ["service", "x402", "mcp", "agent", "devtool", "site", "package"] as const;
+
+/** The exact text the wallet signs (personal_sign) to accept the advertiser ToS. */
+export function signupMessage(address: string, tos: { version: number; sha256: string }, issuedAt: string) {
+  return `Botiny advertiser sign-up (testnet)\nI accept the Botiny Advertiser Terms of Service v${tos.version}.\nsha256: ${tos.sha256}\nwallet: ${address.toLowerCase()}\nissued-at: ${issuedAt}`;
+}
+export async function signupInfo(base: string) {
+  const t = await tosInfo("advertiser", base), L = limits();
+  return { tos: t, message_template: signupMessage("<wallet>", { version: t.version, sha256: t.sha256 }, "<ISO time>"), message_valid_minutes: SIGNUP_WINDOW_MS / 60_000,
+    min_prepay_atomic: L.min_prepay_atomic, max_prepay_atomic: 100_000, max_listings: L.max_listings, listing_kinds: LISTING_KINDS,
+    flow: ["POST /v1/auth/siwe/verify (roles incl. advertiser)", "POST /v1/advertisers/signup", "POST /v1/advertisers/me/listings", "POST /v1/advertisers/me/topup (x402)", "POST /v1/advertisers/me/campaigns"] };
+}
+const advIdOf = (address: string) => "adv:" + address.slice(2, 22);
+
+export async function signupAdvertiser(s: Session, ip: string, b: any) {
+  const L = limits();
+  rateLimit("adv-signup-ip:" + ip, L.signup_per_ip_hour, 3_600_000); rateLimit("adv-signup-w:" + s.address, L.signup_per_wallet_hour, 3_600_000);
+  const existing = await advertiserOfWallet(s.address);
+  if (existing) return { status: 200, body: { advertiser_id: existing, created: false, wallet: s.address } };
+  const tos = await currentTos("advertiser");
+  if (typeof b?.tos_sha256 !== "string" || b.tos_sha256.toLowerCase() !== tos.sha256) throw err(409, `accept the current advertiser ToS (v${tos.version}, sha256 ${tos.sha256})`, "tos_stale", "tos_sha256");
+  const issued = String(b?.issued_at ?? ""), t = +new Date(issued);
+  if (isNaN(t) || Math.abs(Date.now() - t) > SIGNUP_WINDOW_MS) throw err(400, "issued_at must be an ISO time within 10 minutes of now", "validation", "issued_at");
+  const message = signupMessage(s.address, tos, issued);
+  const sig = String(b?.signature ?? "");
+  if (!/^0x[0-9a-fA-F]{130,}$/.test(sig)) throw err(400, "signature (personal_sign of the ToS acceptance message) required", "bad_signature", "signature");
+  let ok = false; try { ok = await verifyMessage({ address: getAddress(s.address), message, signature: sig as `0x${string}` }); } catch { ok = false; }
+  if (!ok) throw err(401, "signature does not match the signed-in wallet and the ToS acceptance message", "bad_signature", "signature");
+  let name = typeof b?.name === "string" ? b.name.trim() : "";
+  if (name.length > 60) throw err(400, "name <=60 chars", "validation", "name");
+  if (!name) name = "Advertiser " + s.address.slice(0, 6) + "…" + s.address.slice(-4);
+  let id = advIdOf(s.address);
+  const c = await pool.connect();
+  try {
+    await c.query("BEGIN");
+    if ((await c.query("SELECT 1 FROM advertisers WHERE advertiser_id=$1", [id])).rowCount) id = "adv:" + s.address.slice(2);   // 80-bit prefix collision: use the full address
+    await c.query("INSERT INTO advertisers(advertiser_id,name,api_key_hash,created_via,wallet,signup_ip_hash) VALUES ($1,$2,NULL,'self_serve',$3,$4)", [id, name, s.address, sha256("ip:" + ip).slice(0, 32)]);
+    await c.query("INSERT INTO advertiser_wallets(address,advertiser_id) VALUES ($1,$2)", [s.address, id]);
+    await c.query("INSERT INTO advertiser_tos_acceptances(advertiser_id,wallet,tos_version,tos_hash,message,signature) VALUES ($1,$2,$3,$4,$5,$6)", [id, s.address, tos.version, tos.sha256, message, sig]);
+    await c.query("COMMIT");
+  } catch (e: any) {
+    await c.query("ROLLBACK").catch(() => {});
+    if (e?.code === "23505") { const again = await advertiserOfWallet(s.address); if (again) return { status: 200, body: { advertiser_id: again, created: false, wallet: s.address } }; }
+    throw e;
+  } finally { c.release(); }
+  await audit("wallet:" + s.address, "advertiser_self_signup", { advertiser_id: id, address: s.address, tos_version: tos.version, tos_hash: tos.sha256 });
+  const roles = [...new Set([...s.roles, "advertiser"])];
+  await q("UPDATE portal_sessions SET roles=$2 WHERE address=$1 AND revoked_at IS NULL", [s.address, roles]);
+  return { status: 201, body: { advertiser_id: id, created: true, wallet: s.address, roles, tos: { version: tos.version, sha256: tos.sha256 }, api_key: null } };
+}
+
+const metaOf = (html: string) => {
+  const t = /<title[^>]*>([\s\S]{1,300}?)<\/title>/i.exec(html)?.[1];
+  const d = /<meta[^>]+name=["']description["'][^>]*content=["']([^"']{1,500})["']/i.exec(html)?.[1] ?? /<meta[^>]+content=["']([^"']{1,500})["'][^>]*name=["']description["']/i.exec(html)?.[1];
+  const dec = (x?: string) => x?.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
+  return { title: dec(t), description: dec(d) };
+};
+type Checker = (url: string, host: string, kind: string) => Promise<{ title?: string; description?: string }>;
+/** Network checks for a new own listing: DNS must resolve to public addresses only, robots.txt must allow us, the URL must answer. */
+async function defaultCheck(url: string, host: string, kind: string) {
+  try { await assertPublicHost(host); } catch (e: any) { throw err(400, `url host rejected: ${e.message}`, "validation", "url"); }
+  if (!(await robotsAllowed(url))) throw err(422, "robots.txt at that host disallows automated access to this URL; listing refused", "robots_disallowed", "url");
+  await waitForHost(host);
+  let r;
+  try { r = await safeFetch(url, { headers: { "user-agent": UA, accept: "text/html,application/json;q=0.9,*/*;q=0.5" }, timeoutMs: 8000, maxBytes: 200_000, truncate: true, maxRedirects: 3 }); }
+  catch (e: any) { throw err(422, `url did not answer: ${String(e?.message ?? e).slice(0, 120)}`, "url_unreachable", "url"); }
+  const apiish = kind === "x402" || kind === "mcp" || kind === "agent";
+  if (!(r.ok || (apiish && [401, 402, 405].includes(r.status)))) throw err(422, `url answered HTTP ${r.status}`, "url_unreachable", "url");
+  return /html/i.test(r.headers["content-type"] ?? "") ? metaOf(r.text()) : {};
+}
+let checker: Checker = defaultCheck;
+export const _setListingChecker = (f: Checker | null) => { checker = f ?? defaultCheck; };
+
+export async function addOwnListing(adv: string, wallet: string, ip: string, b: any) {
+  const L = limits();
+  const { url, norm, host } = validateSuggestionUrl(b?.url);
+  const kind = b?.kind == null || b.kind === "" ? "service" : String(b.kind);
+  if (!(LISTING_KINDS as readonly string[]).includes(kind)) throw err(400, `kind must be one of ${LISTING_KINDS.join("|")}`, "validation", "kind");
+  const tags = b?.tags == null ? [] : b.tags;
+  if (!Array.isArray(tags) || tags.length > 8 || tags.some((x: any) => typeof x !== "string" || !/^[\w .+#-]{1,32}$/.test(x))) throw err(400, "tags: up to 8 short words", "validation", "tags");
+  if (b?.name != null && (typeof b.name !== "string" || b.name.length > 120)) throw err(400, "name <=120 chars", "validation", "name");
+  if (b?.description != null && (typeof b.description !== "string" || b.description.length > 500)) throw err(400, "description <=500 chars", "validation", "description");
+  const have = Number((await q("SELECT count(*)::int n FROM listings l WHERE provider_id=$1 AND NOT EXISTS (SELECT 1 FROM listings n WHERE n.supersedes=l.listing_id)", [adv]))[0].n);
+  if (have >= L.max_listings) throw err(409, `self-serve advertisers can list up to ${L.max_listings} URLs`, "listing_limit");
+  const dup = (await q(`SELECT l.listing_id, l.provider_id FROM listings l WHERE rtrim(l.address,'/') IN ($1,$2) AND NOT EXISTS (SELECT 1 FROM listings n WHERE n.supersedes=l.listing_id) ORDER BY seq LIMIT 1`, [norm, url.replace(/\/$/, "")]))[0]
+    ?? (await q(`SELECT i.published_listing_id listing_id, NULL provider_id FROM crawl_item_keys k JOIN crawl_items i USING (item_id) WHERE k.key=$1 AND i.published_listing_id IS NOT NULL LIMIT 1`, ["url:" + norm]))[0];
+  if (dup) throw Object.assign(err(409, dup.provider_id === adv ? "this URL is already one of your listings" : "this URL is already in the catalogue under another listing; claim ownership with a suggestion to promote it", "duplicate", "url"), { listing_id: dup.listing_id });
+  rateLimit("adv-listing-w:" + wallet, L.listing_per_wallet_hour, 3_600_000); rateLimit("adv-listing-ip:" + ip, L.listing_per_ip_day, 86_400_000);   // charged only for requests that reach the network check
+  const meta = await checker(url, host, kind);
+  const name = (b?.name?.trim() || meta.title || host).slice(0, 120);
+  const description = (b?.description?.trim() || meta.description || "").slice(0, 500);
+  if (description.length < 10) throw err(400, "description (10-500 chars) required: the page has no meta description to use", "validation", "description");
+  const out = await insertListing({ provider_id: adv, name, description, address: url, kind, tags, source_url: url, licence_class: "advertiser-submitted" });
+  await audit("advertiser:" + adv, "advertiser_listing_add", { advertiser_id: adv, listing_id: out.listing_id, url });
+  return { listing_id: out.listing_id, name, description, address: url, kind, tags, provider_id: adv, robots: "allowed", fetched: true };
+}
+
+/** Optional total spend cap on impression debits for a campaign. since_seq pins the start so a re-set starts a fresh window. */
+export async function setSpendCap(adv: string, lid: string, cap: number | null) {
+  if (cap === null) { await q("DELETE FROM campaign_caps WHERE listing_id=$1 AND advertiser_id=$2", [lid, adv]); return null; }
+  if (!Number.isSafeInteger(cap) || cap <= 0 || cap > limits().max_spend_cap_atomic) throw err(400, `spend_cap_atomic must be an integer 1..${limits().max_spend_cap_atomic}`, "validation", "spend_cap_atomic");
+  const seq = await marketSeq(pool);
+  await q(`INSERT INTO campaign_caps(listing_id,advertiser_id,spend_cap_atomic,since_seq) VALUES ($1,$2,$3,$4)
+    ON CONFLICT (listing_id) DO UPDATE SET spend_cap_atomic=$3, since_seq=$4, set_at=now(), reached_at=NULL`, [lid, adv, cap, seq]);
+  return cap;
+}
+/** Called inside the search transaction (market lock held) after impression debits: pause campaigns whose cap is reached.
+ *  Uses the same append-only listing_bid_events path as a manual pause, so ranking/replay see it as an ordinary market event. */
+export async function enforceSpendCaps(c: { query: any }, listingIds: string[]) {
+  const ids = [...new Set(listingIds)]; if (!ids.length) return;
+  const caps = (await c.query("SELECT listing_id, spend_cap_atomic::text cap, since_seq FROM campaign_caps WHERE listing_id = ANY($1) AND reached_at IS NULL", [ids])).rows;
+  for (const k of caps) {
+    const spent = Number((await c.query("SELECT COALESCE(-SUM(delta_atomic),0)::text s FROM balance_ledger WHERE listing_id=$1 AND kind='impression_debit' AND seq > $2", [k.listing_id, k.since_seq])).rows[0].s);
+    if (spent < Number(k.cap)) continue;
+    const cur = await currentBid(c, k.listing_id);
+    if (!cur.paused) await c.query("INSERT INTO listing_bid_events(listing_id,bid_atomic,paused,set_by) VALUES ($1,$2,true,'spend_cap')", [k.listing_id, cur.bid_atomic]);
+    await c.query("UPDATE campaign_caps SET reached_at=now() WHERE listing_id=$1", [k.listing_id]);
+  }
+}
+export async function capsFor(adv: string) {
+  const r = await q("SELECT listing_id, spend_cap_atomic::text cap, reached_at, since_seq FROM campaign_caps WHERE advertiser_id=$1", [adv]);
+  const out: Record<string, { spend_cap_atomic: number; reached_at: string | null; spent_atomic: number }> = {};
+  for (const k of r) out[k.listing_id] = { spend_cap_atomic: Number(k.cap), reached_at: k.reached_at, spent_atomic: Number((await q("SELECT COALESCE(-SUM(delta_atomic),0)::text s FROM balance_ledger WHERE listing_id=$1 AND kind='impression_debit' AND seq > $2", [k.listing_id, k.since_seq]))[0].s) };
+  return out;
+}
+/** Self-serve top-up gate: minimum prepay and per-wallet / per-IP rate limits. Called by the top-up route. */
+export async function topupGuard(adv: string, ip: string, amount: number) {
+  const a = (await q("SELECT created_via, wallet FROM advertisers WHERE advertiser_id=$1", [adv]))[0];
+  if (!a || a.created_via !== "self_serve") return;
+  const L = limits();
+  if (amount < L.min_prepay_atomic) throw err(400, `minimum prepay for self-serve advertisers is ${L.min_prepay_atomic} atomic (${L.min_prepay_atomic / 1e6} test USDC)`, "below_min_prepay", "amount_atomic");
+  rateLimit("adv-topup-w:" + (a.wallet ?? adv), L.topup_per_wallet_hour, 3_600_000); rateLimit("adv-topup-ip:" + ip, L.topup_per_ip_hour, 3_600_000);
+}
+
+export function advertiserSignupRouter(advAuth: express.RequestHandler) {
+  const r = express.Router();
+  const pub = (req: express.Request) => process.env.PUBLIC_BASE_URL?.replace(/\/$/, "") ?? `${req.protocol}://${req.get("host")}`;
+  r.get("/v1/advertisers/signup", h(async (req, res) => { res.json(await signupInfo(pub(req))); }));
+  r.post("/v1/advertisers/signup", requireSession(), h(async (req, res) => {
+    const out = await signupAdvertiser(res.locals.session, clientIp(req), req.body);
+    res.status(out.status).json(out.body);
+  }));
+  r.post("/v1/advertisers/me/listings", advAuth, h(async (req, res) => {
+    const s = await q("SELECT created_via, wallet FROM advertisers WHERE advertiser_id=$1", [res.locals.adv]);
+    const out = await addOwnListing(res.locals.adv, s[0]?.wallet ?? res.locals.adv, clientIp(req), req.body);
+    res.status(201).json(out);
+  }));
+  r.get("/v1/advertisers/me/limits", advAuth, h(async (_req, res) => { const L = limits(); res.json({ min_prepay_atomic: L.min_prepay_atomic, max_listings: L.max_listings }); }));
+  return r;
+}

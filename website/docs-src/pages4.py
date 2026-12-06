@@ -130,7 +130,6 @@ def faq():
 <h2 id="status">What is not live yet</h2>
 {table(["Item", "State"], [
   ["On-chain click attestation (SKALE testnet)", "Designed and tested. Contract not deployed, so no on-chain feed yet."],
-  ["Advertiser self-signup", "Accounts and <code>adv_…</code> keys are issued by operators. Listing ownership transfer is an operator step."],
   ["Smart-contract wallets for sign-in", "Not supported yet."],
   ["Other test chains in the 402", "Supported in code; only offered while the chain's relayer has gas."],
   ["Mainnet", "Hard-disabled. There is no plan to enable it in this build."],

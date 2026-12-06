@@ -16,6 +16,7 @@ import { payToState } from "./wallets";
 import { activeChains, relayerAddress } from "./relayer";
 import { currentSettings } from "./settings";
 import { MARKET_LOCK, marketSeq, assertNonNegative, advertiserByKey, advertiserSummary, setBid, setIncentive, credit } from "./market";
+import { advertiserSignupRouter, enforceSpendCaps, topupGuard } from "./advertiser-signup";
 import { portalRouter, suggestionsAdminRouter, sessionAdvertiser, sessionOf, listCampaigns, listingStats, createCampaign, rateLimit } from "./portal";
 import { payerFromHeader } from "./bans";
 import { recordSettlement } from "./reconcile";
@@ -103,6 +104,7 @@ export async function executeSearch(o: SearchExec): Promise<{ out: any; click_li
     debited.push(...cl.debited);
     if (cl.kid) await client.query("UPDATE requests SET click_kid=$2, click_config=$3 WHERE request_id=$1", [request_id, cl.kid, cl.config]);
     if ((out as any).pacing && Object.keys((out as any).pacing).length) await client.query("UPDATE requests SET pacing=$2 WHERE request_id=$1", [request_id, (out as any).pacing]);
+    await enforceSpendCaps(client, out.meta.filter((m: any) => m.sponsored && m.cpi > 0).map((m: any) => m.listing_id));   // campaign spend caps (self-serve): pause via listing_bid_events
     await assertNonNegative(client, debited);
     if (process.env.FAIL_AFTER_IMPRESSIONS === "1") throw new Error("injected failure");
     await client.query("COMMIT");
@@ -280,6 +282,7 @@ export function createApp() {
     if (!a) return res.status(401).json({ error: "advertiser_auth_required", message: "Advertiser authentication required: send an advertiser API key (Authorization: Bearer adv_...) or use a SIWE session whose wallet is linked to an advertiser (POST /v1/advertisers/me/link-key)." });
     res.locals.adv = a.advertiser_id; next();
   };
+  app.use(advertiserSignupRouter(advAuth));   // self-serve sign-up (wallet session, no API key), own listings
   app.get("/v1/advertisers/me", advAuth, async (_req, res) => res.json(await advertiserSummary(res.locals.adv)));
   app.put("/v1/advertisers/me/listings/:lid/bid", advAuth, async (req, res) => {
     try { res.json(await setBid(String(req.params.lid), { bid_atomic: req.body?.bid_atomic }, "advertiser:" + res.locals.adv, res.locals.adv)); } catch (e) { fail(res, e); }
@@ -368,6 +371,7 @@ export function createApp() {
   app.post("/v1/advertisers/me/topup", banGuard(), advAuth, async (req, res) => {
     const amt = Number(req.query.amount_atomic ?? req.body?.amount_atomic);
     if (!Number.isSafeInteger(amt) || amt < TOPUP_MIN || amt > TOPUP_MAX) return res.status(400).json({ error: `amount_atomic must be ${TOPUP_MIN}..${TOPUP_MAX}` });
+    try { await topupGuard(res.locals.adv, clientIp(req), amt); } catch (e: any) { if (e?.retryAfter) res.set("Retry-After", String(e.retryAfter)); return fail(res, e); }   // self-serve: minimum prepay + per-wallet/IP limits, BEFORE any payment is taken
     const desc = `Prepaid advertiser balance top-up (${res.locals.adv})`;
     const g = await paymentGate(req, res, "advertiser", "/v1/advertisers/me/topup", { advertiser_id: res.locals.adv, amount_atomic: amt }, BigInt(amt), desc);
     if (!g) return;

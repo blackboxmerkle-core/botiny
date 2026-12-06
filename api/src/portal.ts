@@ -133,6 +133,8 @@ function cookieFor(req: express.Request, token: string, maxAgeMs: number) {
 
 /** Unlink the wallet mapped to an advertiser (if any); strips the advertiser role from that wallet's live sessions. */
 export async function unlinkAdvertiser(adv: string, actor: string) {
+  const self = (await q("SELECT created_via FROM advertisers WHERE advertiser_id=$1", [adv]))[0];
+  if (self?.created_via === "self_serve") throw err(409, "self-serve advertisers have no API key to relink with; unlinking would orphan the account", "self_serve_no_unlink");
   const r = (await q("DELETE FROM advertiser_wallets WHERE advertiser_id=$1 RETURNING address", [adv]))[0];
   if (!r) throw err(404, "no wallet is linked to this advertiser", "not_linked");
   await q("UPDATE portal_sessions SET roles=array_remove(roles,'advertiser') WHERE address=$1 AND revoked_at IS NULL", [r.address]);
@@ -321,11 +323,11 @@ export function portalRouter() {
     await q("INSERT INTO portal_sessions(token_hash,address,roles,chain_id,expires_at) VALUES ($1,$2,$3,$4,$5)", [sha256(token), v.address, roles, v.chain_id, exp]);
     res.set("Set-Cookie", cookieFor(req, token, SESSION_TTL_MS)).set("Cache-Control", "no-store");
     res.json({ address: v.address, roles, chain_id: v.chain_id, expires_at: exp.toISOString(), session_token: token, advertiser_id,
-      advertiser: want.includes("advertiser") ? { linked: !!advertiser_id, ...(link_error ?? {}), ...(advertiser_id ? {} : { link_required: true }) } : undefined });
+      advertiser: want.includes("advertiser") ? { linked: !!advertiser_id, ...(link_error ?? {}), ...(advertiser_id ? {} : { link_required: true, signup: "POST /v1/advertisers/signup (self-serve, no API key)" }) } : undefined });
   }));
   r.get("/v1/auth/session", requireSession(), h(async (_req, res) => {
     const s: Session = res.locals.session;
-    res.json({ address: s.address, roles: s.roles, chain_id: s.chain_id, expires_at: s.expires_at, advertiser_id: await advertiserOfWallet(s.address), linked_wallets: (await ownedWallets(s.address)).slice(1) });
+    res.json({ address: s.address, roles: s.roles, chain_id: s.chain_id, expires_at: s.expires_at, advertiser_id: await advertiserOfWallet(s.address), advertiser_self_serve: !!(await q("SELECT 1 FROM advertisers WHERE wallet=$1 AND created_via='self_serve'", [s.address]))[0], linked_wallets: (await ownedWallets(s.address)).slice(1) });
   }));
   r.post("/v1/auth/logout", requireSession(), h(async (req, res) => {
     await q("UPDATE portal_sessions SET revoked_at=now() WHERE token_hash=$1", [res.locals.session.token_hash]);
@@ -531,6 +533,8 @@ async function campaignRows(adv: string, only?: string) {
 }
 export async function listCampaigns(adv: string, all = false) {
   const { balance, rows, market_seq } = await campaignRows(adv);
+  const caps = await (await import("./advertiser-signup")).capsFor(adv);
+  for (const r of rows as any[]) r.spend_cap = caps[r.listing_id] ?? null;
   const shown = all ? rows : rows.filter(r => r.state !== "none");
   return { advertiser_id: adv, market_seq, asset: "USDC (testnet, 6 decimals)",
     kpis: { balance_atomic: balance, in_pools_atomic: rows.reduce((a, r) => a + Math.max(r.pacing?.pool ?? 0, 0), 0), spend_30d_atomic: rows.reduce((a, r) => a + r.spend_30d_atomic, 0), clicks_30d: rows.reduce((a, r) => a + r.clicks_30d, 0) },
@@ -580,6 +584,8 @@ export async function createCampaign(adv: string, b: any) {
   const { settings } = await currentSettings();
   const bid = b.bid_atomic ?? 0;
   if (!Number.isSafeInteger(bid) || bid < 0 || bid > settings.max_bid_atomic) throw err(400, `bid_atomic must be integer 0..${settings.max_bid_atomic}`, "validation", "bid_atomic");
+  const capIn = b.spend_cap_atomic === undefined ? undefined : b.spend_cap_atomic;
+  if (capIn != null && (!Number.isSafeInteger(capIn) || capIn < settings.fixed_cpi_atomic + bid || capIn > 1_000_000_000)) throw err(400, `spend_cap_atomic must be an integer >= one impression (${settings.fixed_cpi_atomic + bid}) and <= 1000000000, or null for no cap`, "validation", "spend_cap_atomic");
   const inc = b.incentive ?? null;
   if (inc != null && typeof inc !== "object") throw err(400, "incentive must be an object", "validation", "incentive");
   const days = inc?.expires_at ? Math.max((+new Date(inc.expires_at) - Date.now()) / 86_400_000, 0) : 30;
@@ -606,6 +612,7 @@ export async function createCampaign(adv: string, b: any) {
   if (b.dry_run) return { status: 200, body: { state: "draft", listing_id: lid, summary } };
   if (!summary.sufficient_balance) throw Object.assign(err(409, "insufficient balance; top up first", "insufficient_balance"), { summary });
   const bidRes = await setBid(lid, { bid_atomic: bid, paused: false }, "advertiser:" + adv, adv);
+  if (capIn !== undefined) await (await import("./advertiser-signup")).setSpendCap(adv, lid, capIn);
   const incRes = inc ? await setIncentive(lid, { show_atomic: inc.show_atomic, click_atomic: inc.click_atomic, budget_atomic: inc.budget_atomic, expires_at: inc.expires_at }, "advertiser:" + adv, adv) : null;
   const { rows } = await campaignRows(adv, lid);
   return { status: 201, body: { state: "launched", bid: bidRes, incentive: incRes, summary, campaign: rows[0] } };
