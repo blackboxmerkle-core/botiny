@@ -54,10 +54,10 @@ test("pipeline: answer first, then a derived intent query, then the Botiny call;
   assert.ok(geminiCalls.every(c => !c.body.tools), "no tool declarations are sent any more");
   assert.ok(geminiCalls[0].body.systemInstruction); assert.ok(isIntent(geminiCalls[1].body));
   assert.match(JSON.stringify(geminiCalls[1].body), /Use a headless browser MCP server/, "the intent call sees the answer");
-  assert.equal(r.botiny.query, "software browser automation MCP server for coding agents"); assert.equal(r.botiny.intent_source, "model");
+  assert.match(r.botiny.query, /software/); assert.match(r.botiny.query, /browser/); assert.match(r.botiny.query, /mcp/i); assert.equal(r.botiny.query.split(" ")[0], "software"); assert.equal(r.botiny.intent_source, "model");
   assert.equal(r.botiny.paid, false, "no demo payer configured in tests: the call fails gracefully but the answer is still returned");
   const con = await (await realFetch(base + "/demo/api/console?session=" + s.session_id)).json();
-  assert.equal(con.calls.length, 1); assert.equal(con.calls[0].query, "software browser automation MCP server for coding agents"); assert.equal(con.calls[0].intent_source, "model");
+  assert.equal(con.calls.length, 1); assert.equal(con.calls[0].query, r.botiny.query); assert.match(con.calls[0].query, /browser/); assert.equal(con.calls[0].intent_source, "model");
 });
 
 test("pipeline: keyword fallback when the intent call is unusable; Gemma gets instructions in the first turn", async () => {
@@ -120,7 +120,7 @@ test("topic-aware intent: the category hint prefixes the query; the user's messa
   geminiReply = b => ({ candidates: [{ content: { role: "model", parts: [{ text: isIntent(b) ? 'Thinking: {"category": "<one of ...>", "query": "..."}\n{"category": "travel", "query": "Lisbon holiday trip hotels"}' : "Day 1: Alfama and Belém..." }] } }] });
   const s = await (await post("/demo/api/session", { visitor_id: "t1" })).json();
   const r = await chat({ session_id: s.session_id, model: "gemma-4-26b-a4b-it", message: "Plan a 3 day holiday in Lisbon for me" });
-  assert.equal(r.botiny.query, "travel Lisbon holiday trip hotels"); assert.equal(r.botiny.category, "travel"); assert.equal(r.botiny.intent_source, "model");
+  assert.equal(r.botiny.query, "travel plan day holiday lisbon trip hotels"); assert.equal(r.botiny.category, "travel"); assert.equal(r.botiny.intent_source, "model");
   assert.match(JSON.stringify(geminiCalls[1].body), /Plan a 3 day holiday in Lisbon/);
   const con = await (await realFetch(base + "/demo/api/console?session=" + s.session_id)).json();
   assert.equal(con.calls[0].category, "travel");
@@ -182,4 +182,13 @@ test("demo categories are the general advertiser category list (not developer-on
   assert.deepEqual([...DEMO_CATEGORIES], CATEGORY_IDS);
   for (const c of ["travel", "food", "pets", "fashion", "automotive", "property", "careers", "local", "business", "family", "sports", "gaming", "software", "other"]) assert.ok(CATEGORY_IDS.includes(c as any), c);
   assert.equal(topicWords("gaming sports").size, 2); assert.equal(topicWords("travel food tech").size, 0, "the original generic category words stay generic");
+});
+
+test("composeSearchQuery keeps the user's words first so a long model synonym list cannot dilute them", async () => {
+  const { composeSearchQuery } = await import("../src/demo");
+  const q = composeSearchQuery("travel", "days out in the English countryside", "travel english countryside day trips scenic walks historic villages tourism");
+  assert.equal(q.split(" ")[0], "travel");
+  for (const w of ["days", "out", "english", "countryside"]) assert.ok(q.split(" ").includes(w), w);
+  assert.ok(q.split(" ").length <= 8);
+  assert.ok(q.indexOf("countryside") < q.indexOf("trips") || !q.includes("trips"));
 });

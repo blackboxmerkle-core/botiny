@@ -182,7 +182,7 @@ This is a testnet demo: no real money moves.`;
 const INTENT_PROMPT = `You turn a chat turn into a search for Botiny, a marketplace of businesses, products, places, services and apps from every industry.
 Read the USER's message first (it decides the topic), then the assistant's answer for detail. Reply with ONLY one JSON object:
 {"category": "<one of: ${DEMO_CATEGORIES.join(", ")}>", "query": "<4 to 10 plain keywords>"}
-query: the specific things the user wants, in everyday words the user would search with: the place, product, subject or task, plus one or two common synonyms (for example "Lisbon holiday trip hotels flights"). No filler words, no brand names unless the user named one. Use "software" only for coding, AI agents, apps and developer tools, "tech" for gadgets and electronics, and "other" if nothing fits. No prose, no code fences.`;
+query: the specific things the user wants, in everyday words the user would search with: the place, product, subject or task, Stay close to the USER's own wording and add at most one short synonym (for example "Lisbon holiday hotels"). Do not invent places, trails or attractions the user did not name. No filler words, no brand names unless the user named one. Use "software" only for coding, AI agents, apps and developer tools, "tech" for gadgets and electronics, and "other" if nothing fits. No prose, no code fences.`;
 async function gemini(model: string, contents: any[], system: string | null, maxTokens = 1024) {
   const key = process.env.GEMINI_API_KEY; if (!key) throw new Error("GEMINI_API_KEY not set");
   const body: any = { contents, generationConfig: { temperature: 0.6, maxOutputTokens: maxTokens } };
@@ -232,12 +232,27 @@ async function deriveQuery(model: string, msg: string, answer: string, sys: bool
       const found = real(/"query"\s*:\s*"([^"\n]{3,200})"/g), cats = real(/"category"\s*:\s*"([a-z]{3,20})"/g);
       const qy = (found.length ? found[found.length - 1] : "").replace(/\s+/g, " ").trim().slice(0, 140);
       const cat = cats.length && (DEMO_CATEGORIES as string[]).includes(cats[cats.length - 1]) ? cats[cats.length - 1] : guessCategory(msg + " " + qy);
-      if (qy.split(" ").length >= 2) return { query: cat && !qy.toLowerCase().startsWith(cat) ? `${cat} ${qy}` : qy, category: cat, source: "model" };
+      if (qy.split(" ").length >= 2) return { query: composeSearchQuery(cat, msg, qy), category: cat, source: "model" };
     } catch { /* fall through to keywords */ }
   }
   const kw = keywordQuery(msg, answer), cat = guessCategory(msg);
-  return { query: cat ? `${cat} ${kw}` : kw, category: cat, source: "keywords" };
+  return { query: composeSearchQuery(cat, msg, kw), category: cat, source: "keywords" };
 }
+/** Put the category and the user's own words first, then any extra model keywords, capped. Extra synonyms in a long model
+ *  query were diluting the hashed ranker so a travel listing that matched the user's words missed the result set. */
+export function composeSearchQuery(category: string | null, msg: string, keywords: string, cap = 8): string {
+  const out: string[] = [], seen = new Set<string>();
+  const add = (w: string) => {
+    const t = w.toLowerCase().replace(/[^a-z0-9]+/g, "");
+    if (t.length < 3 || STOP.has(t) || seen.has(t)) return;
+    seen.add(t); out.push(t);
+  };
+  if (category) add(category);
+  for (const w of msg.toLowerCase().match(/[a-z0-9]+/g) ?? []) add(w);
+  for (const w of keywords.toLowerCase().match(/[a-z0-9]+/g) ?? []) add(w);
+  return out.slice(0, cap).join(" ") || keywords.trim().slice(0, 80) || msg.slice(0, 80);
+}
+
 
 // ---------- router ----------
 export function demoRouter() {
