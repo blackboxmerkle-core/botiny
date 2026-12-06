@@ -7,7 +7,7 @@ h1,h2,h3{font-family:"Space Grotesk",sans-serif;letter-spacing:-.02em;line-heigh
 header{display:flex;align-items:center;gap:14px;padding:12px 22px;background:#fff;border-bottom:1px solid var(--line)}
 .brand{display:flex;gap:8px;align-items:center;font:700 19px "Space Grotesk"}.brand img{width:28px}.brand small{font:500 11px "JetBrains Mono";color:var(--mute)}
 .pill{font:600 11px "JetBrains Mono";padding:3px 9px;border-radius:999px;background:#2f6bff14;color:var(--blue);white-space:nowrap}
-.pill.y{background:#ffc83d33;color:#7a5600}.pill.g{background:#22b57322;color:#137a4b}.pill.r{background:#ff4d3d1c;color:#b42318}
+.pill.y{background:#ffc83d33;color:#7a5600}.pill.g{background:#22b57322;color:#137a4b}.pill.r{background:#ff4d3d1c;color:#b42318}.pill.mute{background:#e5e7eb;color:#6B7280}
 header .sp{flex:1}header nav a{color:var(--sub);font-weight:500;margin-left:16px}
 .wrap{display:grid;grid-template-columns:minmax(0,1fr) 380px;height:calc(100vh - 62px)}
 .chat{display:flex;flex-direction:column;min-width:0}

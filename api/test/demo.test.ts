@@ -162,12 +162,14 @@ test("demo HTML is no-cache with versioned assets and a build footer; no fiction
   assert.match(js, /aria-label="No matching results on Botiny"/);
   assert.doesNotMatch(js, /No close matches on Botiny/);
   assert.doesNotMatch(js, /off-topic/i); assert.doesNotMatch(js, /results hidden/i);
-  assert.match(js, /Demo ad \(testnet\)/); assert.match(js, /cfg\?\.show_tx_meta/); assert.doesNotMatch(t, /fictional|demo listing/i);
+  assert.match(js, /class="ad-label">Ad</); assert.doesNotMatch(js, /Demo ad \(testnet\)/); assert.match(js, />Sponsored</); assert.doesNotMatch(js, /click earns/);
+  assert.match(js, /class="pill mute">\$\{esc\(r\.kind\)\}/); assert.match(js, /cfg\?\.show_tx_meta/);
+  assert.doesNotMatch(t, /fictional|demo listing|Demo ad/i); assert.match(t, /paid placements are marked .Ad/);
   assert.doesNotMatch(t, /off-topic/i);
 
   const css = await (await realFetch(base + `/demo/assets/demo.css?v=${v.commit}`)).text();
   assert.match(css, /hr\.nomatch/); assert.match(css, /#86efac/); assert.match(css, /#15803d/); assert.match(css, /#e5e7eb/); assert.match(css, /#9ca3af/);
-  assert.match(css, /bottom:\s*6px/); assert.match(css, /:focus-visible/); assert.doesNotMatch(css, /\.clicked|#4ade80/);
+  assert.match(css, /bottom:\s*6px/); assert.match(css, /:focus-visible/); assert.match(css, /\.pill\.mute/); assert.doesNotMatch(css, /\.clicked|#4ade80/);
   assert.match(js, /isAd/); assert.doesNotMatch(js, /classList\.add\("clicked"\)/);
 
 });

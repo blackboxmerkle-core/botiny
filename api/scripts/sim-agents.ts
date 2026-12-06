@@ -119,7 +119,7 @@ const ADVS: Record<string, { name: string; listings: { name: string; description
     { name: "Forge MCP docs search", kind: "mcp", address: "https://forge.sim.example/docs/mcp", description: "MCP server to search developer documentation and errors for coding agents." } ] },
   // Advertiser for the /demo chat app: bids for sponsored slots and offers click incentives to the agent that shows its results.
   // Funded demo campaign for the /demo chat: bids on REAL, live sites (src/demo-real-catalog.ts) so the paid slot still makes real
-  // Base Sepolia testnet payments; the chat labels that slot "Demo ad (testnet)". The old fictional brands are deactivated (paused).
+  // Base Sepolia testnet payments; the chat labels that slot "Ad". The old fictional brands are deactivated (paused).
   [DEMO_CAMPAIGN.id]: { name: DEMO_CAMPAIGN.name, bid: [400, 1500], cap_total_atomic: 500_000n, incentive: { show_atomic: 50, click_atomic: 300, budget_atomic: 20_000 },
     listings: REAL_LISTINGS.map(l => ({ name: l.name, description: l.description, kind: l.category === "tech" ? "dev" : "site", address: l.url, tags: [...l.tags, l.category] })) },
 };

@@ -2,7 +2,7 @@
 // ("BotinyDemoCatalog/1.0"): robots.txt allows it and the page returned HTTP 200. Descriptions are short summaries written
 // for retrieval (no copied page text). The funded demo campaign (adv:demo-showcase, "Botiny demo campaign (testnet)")
 // bids on these listings so the paid slot still triggers real Base Sepolia testnet payments; in the chat that slot is
-// labelled "Demo ad (testnet)". Re-run the check before adding or changing entries.
+// labelled "Ad". Re-run the check before adding or changing entries.
 export type DemoCategory = "travel" | "food" | "fitness" | "finance" | "shopping" | "education" | "home" | "health" | "fashion" | "pets" | "entertainment" | "careers" | "tech";
 export const DEMO_CATEGORIES: DemoCategory[] = ["travel", "food", "fitness", "finance", "shopping", "education", "home", "health", "fashion", "pets", "entertainment", "careers", "tech"];
 export interface RealListing { category: DemoCategory; name: string; url: string; description: string; tags: string[] }
