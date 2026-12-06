@@ -507,7 +507,7 @@ async function campaignRows(adv: string, only?: string) {
   const { pacingAt } = await import("./pacing");
   const { settings } = await currentSettings();
   const M = Number((await q("SELECT last_value::text v FROM market_seq"))[0].v);
-  const listings = await q(`SELECT l.listing_id, l.name, l.kind, l.address,
+  const listings = await q(`SELECT l.listing_id, l.name, l.kind, l.category, l.address,
       COALESCE((SELECT bid_atomic FROM listing_bid_events e WHERE e.listing_id=l.listing_id ORDER BY seq DESC LIMIT 1),0)::int bid_atomic,
       COALESCE((SELECT paused FROM listing_bid_events e WHERE e.listing_id=l.listing_id ORDER BY seq DESC LIMIT 1),false) paused,
       (SELECT row_to_json(o) FROM (SELECT show_atomic::int, click_atomic::int, budget_atomic::bigint::text budget_atomic, expires_at, created_at FROM incentive_offers o WHERE o.listing_id=l.listing_id ORDER BY seq DESC LIMIT 1) o) offer,
@@ -522,7 +522,7 @@ async function campaignRows(adv: string, only?: string) {
     const p = pac.get(l.listing_id) ?? null, cost = settings.fixed_cpi_atomic + l.bid_atomic;
     const has = l.bid_atomic > 0 || !!l.offer;
     const state = !has ? "none" : p?.status === "expired" && l.bid_atomic === 0 ? "expired" : l.paused ? "paused" : balance < cost ? "paused_no_balance" : "active";
-    return { campaign_id: l.listing_id, listing_id: l.listing_id, name: l.name, kind: l.kind, address: l.address, state,
+    return { campaign_id: l.listing_id, listing_id: l.listing_id, name: l.name, kind: l.kind, category: l.category ?? null, address: l.address, state,
       bid_atomic: l.bid_atomic, paused: l.paused, promoted: l.bid_atomic > 0 && !l.paused, impression_cost_atomic: cost, base_price_atomic: settings.fixed_cpi_atomic,
       incentive: l.offer ? { show_atomic: l.offer.show_atomic, click_atomic: l.offer.click_atomic, budget_atomic: l.offer.budget_atomic == null ? null : Number(l.offer.budget_atomic), expires_at: l.offer.expires_at } : null,
       pacing: p,   // exactly src/pacing.ts Pacing (status, t_ppm, lag_ppm, boost_ppm [additive ppm], budget_atomic, consumed, remaining, pool, ...)

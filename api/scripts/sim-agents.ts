@@ -121,7 +121,7 @@ const ADVS: Record<string, { name: string; listings: { name: string; description
   // Funded demo campaign for the /demo chat: bids on REAL, live sites (src/demo-real-catalog.ts) so the paid slot still makes real
   // Base Sepolia testnet payments; the chat labels that slot "Ad". The old fictional brands are deactivated (paused).
   [DEMO_CAMPAIGN.id]: { name: DEMO_CAMPAIGN.name, bid: [400, 1500], cap_total_atomic: 500_000n, incentive: { show_atomic: 50, click_atomic: 300, budget_atomic: 20_000 },
-    listings: REAL_LISTINGS.map(l => ({ name: l.name, description: l.description, kind: l.category === "tech" ? "dev" : "site", address: l.url, tags: [...l.tags, l.category] })) },
+    listings: REAL_LISTINGS.map(l => ({ name: l.name, description: l.description, kind: l.category === "software" ? "dev" : "site", address: l.url, tags: [...l.tags, l.category] })) },
 };
 const envVal = (k: string) => (new RegExp(`^${k}=(.*)$`, "m").exec(existsSync(".env") ? readFileSync(".env", "utf8") : "")?.[1]?.trim());
 const LOCAL = process.env.SIM_LOCAL_URL ?? "http://127.0.0.1:8402";

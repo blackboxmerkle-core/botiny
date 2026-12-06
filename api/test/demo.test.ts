@@ -54,10 +54,10 @@ test("pipeline: answer first, then a derived intent query, then the Botiny call;
   assert.ok(geminiCalls.every(c => !c.body.tools), "no tool declarations are sent any more");
   assert.ok(geminiCalls[0].body.systemInstruction); assert.ok(isIntent(geminiCalls[1].body));
   assert.match(JSON.stringify(geminiCalls[1].body), /Use a headless browser MCP server/, "the intent call sees the answer");
-  assert.equal(r.botiny.query, "tech browser automation MCP server for coding agents"); assert.equal(r.botiny.intent_source, "model");
+  assert.equal(r.botiny.query, "software browser automation MCP server for coding agents"); assert.equal(r.botiny.intent_source, "model");
   assert.equal(r.botiny.paid, false, "no demo payer configured in tests: the call fails gracefully but the answer is still returned");
   const con = await (await realFetch(base + "/demo/api/console?session=" + s.session_id)).json();
-  assert.equal(con.calls.length, 1); assert.equal(con.calls[0].query, "tech browser automation MCP server for coding agents"); assert.equal(con.calls[0].intent_source, "model");
+  assert.equal(con.calls.length, 1); assert.equal(con.calls[0].query, "software browser automation MCP server for coding agents"); assert.equal(con.calls[0].intent_source, "model");
 });
 
 test("pipeline: keyword fallback when the intent call is unusable; Gemma gets instructions in the first turn", async () => {
@@ -175,4 +175,11 @@ test("demo HTML is no-cache with versioned assets and a build footer; no fiction
   assert.match(js, /reset \? i === 0 : wasOpen\.has\(key\)/); assert.match(js, /dataset\.newest/);
   assert.match(css, /text-overflow:\s*ellipsis/); assert.match(css, /\.ev \.t:focus-visible/);
 
+});
+
+test("demo categories are the general advertiser category list (not developer-only), and category words do not hide topic words like 'gaming'", async () => {
+  const { CATEGORY_IDS } = await import("../src/categories"); const { DEMO_CATEGORIES } = await import("../src/demo-real-catalog"); const { topicWords } = await import("../src/demo");
+  assert.deepEqual([...DEMO_CATEGORIES], CATEGORY_IDS);
+  for (const c of ["travel", "food", "pets", "fashion", "automotive", "property", "careers", "local", "business", "family", "sports", "gaming", "software", "other"]) assert.ok(CATEGORY_IDS.includes(c as any), c);
+  assert.equal(topicWords("gaming sports").size, 2); assert.equal(topicWords("travel food tech").size, 0, "the original generic category words stay generic");
 });

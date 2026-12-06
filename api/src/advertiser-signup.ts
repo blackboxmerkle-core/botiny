@@ -9,6 +9,7 @@ import { audit } from "./wallets";
 import { clientIp } from "./bans";
 import { currentTos, tosInfo } from "./tos";
 import { insertListing } from "./listings";
+import { CATEGORIES, CATEGORY_IDS, isCategory } from "./categories";
 import { marketSeq, currentBid } from "./market";
 import { rateLimit, requireSession, validateSuggestionUrl, advertiserOfWallet, type Session } from "./portal";
 import { safeFetch } from "../../crawler/src/safe-fetch";
@@ -31,7 +32,9 @@ export const limits = () => ({
   max_spend_cap_atomic: 1_000_000_000,
 });
 export const SIGNUP_WINDOW_MS = 10 * 60_000;
-export const LISTING_KINDS = ["service", "x402", "mcp", "agent", "devtool", "site", "package"] as const;
+/** Legacy programmatic values for the internal listings.kind field. Advertisers do not choose a kind: their listings are kind "site"
+ *  and are described by a category (src/categories.ts). The field stays because /v1/recommend results carry it. */
+export const LISTING_KINDS = ["site", "service", "x402", "mcp", "agent", "devtool", "package"] as const;
 
 /** The exact text the wallet signs (personal_sign) to accept the advertiser ToS. */
 export function signupMessage(address: string, tos: { version: number; sha256: string }, issuedAt: string) {
@@ -40,7 +43,7 @@ export function signupMessage(address: string, tos: { version: number; sha256: s
 export async function signupInfo(base: string) {
   const t = await tosInfo("advertiser", base), L = limits();
   return { tos: t, message_template: signupMessage("<wallet>", { version: t.version, sha256: t.sha256 }, "<ISO time>"), message_valid_minutes: SIGNUP_WINDOW_MS / 60_000,
-    min_prepay_atomic: L.min_prepay_atomic, max_prepay_atomic: 100_000, max_listings: L.max_listings, listing_kinds: LISTING_KINDS,
+    min_prepay_atomic: L.min_prepay_atomic, max_prepay_atomic: 100_000, max_listings: L.max_listings, categories: CATEGORIES,
     flow: ["POST /v1/auth/siwe/verify (roles incl. advertiser)", "POST /v1/advertisers/signup", "POST /v1/advertisers/me/listings", "POST /v1/advertisers/me/topup (x402)", "POST /v1/advertisers/me/campaigns"] };
 }
 const advIdOf = (address: string) => "adv:" + address.slice(2, 22);
@@ -107,10 +110,13 @@ export const _setListingChecker = (f: Checker | null) => { checker = f ?? defaul
 export async function addOwnListing(adv: string, wallet: string, ip: string, b: any) {
   const L = limits();
   const { url, norm, host } = validateSuggestionUrl(b?.url);
-  const kind = b?.kind == null || b.kind === "" ? "service" : String(b.kind);
+  if (!isCategory(b?.category)) throw err(400, `category required: one of ${CATEGORY_IDS.join(", ")}`, "validation", "category");
+  const category: string = b.category;
+  const kind = b?.kind == null || b.kind === "" ? "site" : String(b.kind);
   if (!(LISTING_KINDS as readonly string[]).includes(kind)) throw err(400, `kind must be one of ${LISTING_KINDS.join("|")}`, "validation", "kind");
-  const tags = b?.tags == null ? [] : b.tags;
-  if (!Array.isArray(tags) || tags.length > 8 || tags.some((x: any) => typeof x !== "string" || !/^[\w .+#-]{1,32}$/.test(x))) throw err(400, "tags: up to 8 short words", "validation", "tags");
+  const tags0 = b?.tags == null ? [] : b.tags;
+  if (!Array.isArray(tags0) || tags0.length > 8 || tags0.some((x: any) => typeof x !== "string" || !/^[\w .+#-]{1,32}$/.test(x))) throw err(400, "tags: up to 8 short words", "validation", "tags");
+  const tags: string[] = [category, ...tags0.map((x: string) => x.trim().toLowerCase()).filter((x: string) => x !== category)];   // the category is also a tag, like the demo catalogue
   if (b?.name != null && (typeof b.name !== "string" || b.name.length > 120)) throw err(400, "name <=120 chars", "validation", "name");
   if (b?.description != null && (typeof b.description !== "string" || b.description.length > 500)) throw err(400, "description <=500 chars", "validation", "description");
   const have = Number((await q("SELECT count(*)::int n FROM listings l WHERE provider_id=$1 AND NOT EXISTS (SELECT 1 FROM listings n WHERE n.supersedes=l.listing_id)", [adv]))[0].n);
@@ -123,9 +129,38 @@ export async function addOwnListing(adv: string, wallet: string, ip: string, b: 
   const name = (b?.name?.trim() || meta.title || host).slice(0, 120);
   const description = (b?.description?.trim() || meta.description || "").slice(0, 500);
   if (description.length < 10) throw err(400, "description (10-500 chars) required: the page has no meta description to use", "validation", "description");
-  const out = await insertListing({ provider_id: adv, name, description, address: url, kind, tags, source_url: url, licence_class: "advertiser-submitted" });
-  await audit("advertiser:" + adv, "advertiser_listing_add", { advertiser_id: adv, listing_id: out.listing_id, url });
-  return { listing_id: out.listing_id, name, description, address: url, kind, tags, provider_id: adv, robots: "allowed", fetched: true };
+  const out = await insertListing({ provider_id: adv, name, description, address: url, kind, category, tags, source_url: url, licence_class: "advertiser-submitted" });
+  await audit("advertiser:" + adv, "advertiser_listing_add", { advertiser_id: adv, listing_id: out.listing_id, url, category });
+  return { listing_id: out.listing_id, name, description, address: url, category, tags, provider_id: adv, robots: "allowed", fetched: true };
+}
+
+/** Edit an own listing's category / name / description / tags. Listings are append-only, so this publishes a new version that
+ *  supersedes the old one (new embedding, so relevance follows the new category) and carries the live bid, incentive offer and
+ *  spend cap over to it. The URL cannot be changed (add a new listing instead). Stats restart on the new listing id. */
+export async function editOwnListing(adv: string, lid: string, b: any) {
+  const { withMarketLock } = await import("./market");
+  if (b?.category !== undefined && !isCategory(b.category)) throw err(400, `category must be one of ${CATEGORY_IDS.join(", ")}`, "validation", "category");
+  if (b?.name != null && (typeof b.name !== "string" || !b.name.trim() || b.name.length > 120)) throw err(400, "name <=120 chars", "validation", "name");
+  if (b?.description != null && (typeof b.description !== "string" || b.description.trim().length < 10 || b.description.length > 500)) throw err(400, "description 10-500 chars", "validation", "description");
+  if (b?.tags != null && (!Array.isArray(b.tags) || b.tags.length > 8 || b.tags.some((x: any) => typeof x !== "string" || !/^[\w .+#-]{1,32}$/.test(x)))) throw err(400, "tags: up to 8 short words", "validation", "tags");
+  return withMarketLock(async c => {
+    const cur = (await c.query("SELECT * FROM listings l WHERE listing_id=$1 AND NOT EXISTS (SELECT 1 FROM listings n WHERE n.supersedes=l.listing_id)", [lid])).rows[0];
+    if (!cur) throw err(404, "listing not found (or already superseded)");
+    if (cur.provider_id !== adv) throw err(403, "not your listing");
+    const category: string | null = b?.category ?? cur.category;
+    if (!category) throw err(400, "category required", "validation", "category");
+    const rest = (b?.tags ?? cur.tags as string[]).map((x: string) => String(x).trim().toLowerCase()).filter((x: string) => x && x !== category && x !== cur.category);
+    const tags = [category, ...rest];
+    const out = await insertListing({ provider_id: adv, name: b?.name?.trim() ?? cur.name, description: b?.description?.trim() ?? cur.description, address: cur.address, kind: cur.kind,
+      tags, source_url: cur.source_url, cpi_micro_usdc: Number(cur.cpi_micro_usdc), licence_class: cur.licence_class, category, supersedes: lid }, c);
+    const bid = (await c.query("SELECT bid_atomic, paused FROM listing_bid_events WHERE listing_id=$1 ORDER BY seq DESC LIMIT 1", [lid])).rows[0];
+    if (bid) await c.query("INSERT INTO listing_bid_events(listing_id,bid_atomic,paused,set_by) VALUES ($1,$2,$3,'listing_edit')", [out.listing_id, bid.bid_atomic, bid.paused]);
+    const off = (await c.query("SELECT show_atomic, click_atomic, budget_atomic, expires_at FROM incentive_offers WHERE listing_id=$1 ORDER BY seq DESC LIMIT 1", [lid])).rows[0];
+    if (off) await c.query("INSERT INTO incentive_offers(listing_id,show_atomic,click_atomic,budget_atomic,expires_at,set_by) VALUES ($1,$2,$3,$4,$5,'listing_edit')", [out.listing_id, off.show_atomic, off.click_atomic, off.budget_atomic, off.expires_at]);
+    await c.query("UPDATE campaign_caps SET listing_id=$2 WHERE listing_id=$1", [lid, out.listing_id]);
+    await audit("advertiser:" + adv, "advertiser_listing_edit", { advertiser_id: adv, from: lid, to: out.listing_id, category });
+    return { listing_id: out.listing_id, supersedes: lid, name: b?.name?.trim() ?? cur.name, category, tags, carried: { bid: !!bid, incentive: !!off } };
+  });
 }
 
 /** Optional total spend cap on impression debits for a campaign. since_seq pins the start so a re-set starts a fresh window. */
@@ -178,6 +213,8 @@ export function advertiserSignupRouter(advAuth: express.RequestHandler) {
     const out = await addOwnListing(res.locals.adv, s[0]?.wallet ?? res.locals.adv, clientIp(req), req.body);
     res.status(201).json(out);
   }));
+  r.put("/v1/advertisers/me/listings/:lid", advAuth, h(async (req, res) => { res.json(await editOwnListing(res.locals.adv, String(req.params.lid), req.body)); }));
+  r.get("/v1/categories", h(async (_req, res) => { res.json({ categories: CATEGORIES }); }));
   r.get("/v1/advertisers/me/limits", advAuth, h(async (_req, res) => { const L = limits(); res.json({ min_prepay_atomic: L.min_prepay_atomic, max_listings: L.max_listings }); }));
   return r;
 }

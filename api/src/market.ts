@@ -71,7 +71,7 @@ export async function advertiserSummary(adv: string) {
       COALESCE(SUM(delta_atomic) FILTER (WHERE kind='admin_credit'),0)::text admin_credits,
       COALESCE(-SUM(delta_atomic) FILTER (WHERE kind='impression_debit'),0)::text spend,
       COUNT(*) FILTER (WHERE kind='impression_debit')::int sponsored_impressions FROM balance_ledger WHERE advertiser_id=$1`, [adv]))[0];
-  const listings = await q(`SELECT l.listing_id, l.name, l.kind, l.address,
+  const listings = await q(`SELECT l.listing_id, l.name, l.kind, l.category, l.address,
       COALESCE((SELECT bid_atomic FROM listing_bid_events e WHERE e.listing_id=l.listing_id ORDER BY seq DESC LIMIT 1),0)::int bid_atomic,
       COALESCE((SELECT paused FROM listing_bid_events e WHERE e.listing_id=l.listing_id ORDER BY seq DESC LIMIT 1),false) paused,
       (SELECT count(*)::int FROM impressions i WHERE i.listing_id=l.listing_id AND i.sponsored) sponsored_impressions,

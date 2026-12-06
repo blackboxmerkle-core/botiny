@@ -24,7 +24,7 @@ const BY = "admin:demo-real-migrate";
   for (const l of REAL_LISTINGS) {
     let id = have.get(l.url);
     if (!id) {
-      id = (await insertListing({ provider_id: DEMO_CAMPAIGN.id, name: l.name, description: l.description, address: l.url, kind: l.category === "tech" ? "dev" : "site", tags: [...l.tags, l.category], source_url: l.url })).listing_id;
+      id = (await insertListing({ provider_id: DEMO_CAMPAIGN.id, name: l.name, description: l.description, address: l.url, kind: l.category === "software" ? "dev" : "site", category: l.category, tags: [...l.tags, l.category], source_url: l.url })).listing_id;
       await setBid(id, { bid_atomic: 800, paused: false }, BY);
       await setIncentive(id, { show_atomic: 50, click_atomic: 300, budget_atomic: 20_000 }, BY).catch(e => console.error("incentive", id, e?.message));
       inserted++;

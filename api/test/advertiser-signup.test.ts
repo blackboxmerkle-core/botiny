@@ -40,7 +40,7 @@ const rec = (query: string) => fetch(base + "/v1/recommend", { method: "POST", h
 test("sign-up info is public and states ToS, minimum prepay and the message to sign", async () => {
   const i = await get("/v1/advertisers/signup"); assert.equal(i.status, 200);
   tosHashOfAdv = i.tos.sha256; assert.equal(i.tos.kind, "advertiser"); assert.equal(i.min_prepay_atomic, limits().min_prepay_atomic);
-  assert.match(i.message_template, /Botiny advertiser sign-up/); assert.ok(i.listing_kinds.includes("site"));
+  assert.match(i.message_template, /Botiny advertiser sign-up/); assert.ok(!("listing_kinds" in i)); assert.ok(i.categories.some((c: any) => c.id === "travel") && i.categories.some((c: any) => c.id === "software") && i.categories.length >= 20);
 });
 
 test("self-serve sign-up: wallet session + signed ToS acceptance creates the advertiser with no API key; idempotent; roles updated", async () => {
@@ -83,27 +83,29 @@ test("sign-up abuse limits: per-wallet and per-IP rate limits", async () => {
 test("own listing: validated URL, duplicate/robots/unreachable refused, per-advertiser cap, ownership enforced", async () => {
   _resetRateLimits(); stub({ "blocked.test-site.org": Object.assign(new Error("robots.txt at that host disallows automated access to this URL; listing refused"), { status: 422, code: "robots_disallowed" }) });
   const s = await signIn(w1); const tok = s.session_token;
-  assert.equal((await post("/v1/advertisers/me/listings", { url: "http://localhost/x" }, tok)).error, "validation");
-  assert.equal((await post("/v1/advertisers/me/listings", { url: "ftp://a.org/x" }, tok)).error, "validation");
-  assert.equal((await post("/v1/advertisers/me/listings", { url: "https://10.0.0.1/x" }, tok)).error, "validation");
-  assert.equal((await post("/v1/advertisers/me/listings", { url: "https://ok.org", kind: "weird" }, tok)).error, "validation");
-  assert.equal((await post("/v1/advertisers/me/listings", { url: "https://blocked.test-site.org/", name: "x" }, tok)).error, "robots_disallowed");
-  const a = await post("/v1/advertisers/me/listings", { url: "https://alpha.acme-tools.org/", name: "Alpha vector store", description: "Vector database hosting for agents with fast semantic search", tags: ["vector", "database"] }, tok);
-  assert.equal(a.status, 201); assert.equal(a.name, "Alpha vector store"); assert.equal(a.provider_id, (await get("/v1/advertisers/me", tok)).advertiser_id);
-  const dup = await post("/v1/advertisers/me/listings", { url: "https://alpha.acme-tools.org" }, tok); assert.equal(dup.status, 409); assert.equal(dup.error, "duplicate"); assert.equal(dup.listing_id, a.listing_id);
+  assert.equal((await post("/v1/advertisers/me/listings", { url: "http://localhost/x", category: "travel" }, tok)).error, "validation");
+  assert.equal((await post("/v1/advertisers/me/listings", { url: "ftp://a.org/x", category: "travel" }, tok)).error, "validation");
+  assert.equal((await post("/v1/advertisers/me/listings", { url: "https://10.0.0.1/x", category: "travel" }, tok)).error, "validation");
+  assert.equal((await post("/v1/advertisers/me/listings", { url: "https://ok.org", category: "travel", kind: "weird" }, tok)).error, "validation");
+  assert.equal((await post("/v1/advertisers/me/listings", { url: "https://ok.org" }, tok)).field, "category", "category is required");
+  assert.equal((await post("/v1/advertisers/me/listings", { url: "https://ok.org", category: "mcp_server" }, tok)).field, "category", "must be one of the general categories");
+  assert.equal((await post("/v1/advertisers/me/listings", { url: "https://blocked.test-site.org/", category: "travel", name: "x" }, tok)).error, "robots_disallowed");
+  const a = await post("/v1/advertisers/me/listings", { url: "https://alpha.acme-tools.org/", category: "software", name: "Alpha vector store", description: "Vector database hosting for agents with fast semantic search", tags: ["Vector", "database"] }, tok);
+  assert.equal(a.status, 201); assert.equal(a.name, "Alpha vector store"); assert.equal(a.category, "software"); assert.deepEqual(a.tags, ["software", "vector", "database"]); assert.equal(a.kind, undefined); assert.equal((await pool.query("SELECT kind, category FROM listings WHERE listing_id=$1", [a.listing_id])).rows[0].kind, "site"); assert.equal(a.provider_id, (await get("/v1/advertisers/me", tok)).advertiser_id);
+  const dup = await post("/v1/advertisers/me/listings", { url: "https://alpha.acme-tools.org", category: "travel" }, tok); assert.equal(dup.status, 409); assert.equal(dup.error, "duplicate"); assert.equal(dup.listing_id, a.listing_id);
   const L = limits();
   _resetRateLimits();
-  for (let i = 1; i < L.max_listings; i++) assert.equal((await post("/v1/advertisers/me/listings", { url: `https://site${i}.acme-tools.org/` }, tok)).status, 201);
-  assert.equal((await post("/v1/advertisers/me/listings", { url: "https://one-too-many.acme-tools.org/" }, tok)).error, "listing_limit");
+  for (let i = 1; i < L.max_listings; i++) assert.equal((await post("/v1/advertisers/me/listings", { url: `https://site${i}.acme-tools.org/`, category: "business" }, tok)).status, 201);
+  assert.equal((await post("/v1/advertisers/me/listings", { url: "https://one-too-many.acme-tools.org/", category: "travel" }, tok)).error, "listing_limit");
   // another self-serve advertiser can neither bid on it nor list the same URL
   _resetRateLimits();
   const s2 = await signIn(w2, ["agent_owner"]); await post("/v1/advertisers/signup", await acceptance(w2), s2.session_token);
   const t2 = (await signIn(w2)).session_token;
   assert.equal((await post("/v1/advertisers/me/campaigns", { listing_id: a.listing_id, bid_atomic: 100, dry_run: true }, t2)).status, 403);
-  assert.equal((await post("/v1/advertisers/me/listings", { url: "https://alpha.acme-tools.org/" }, t2)).error, "duplicate");
+  assert.equal((await post("/v1/advertisers/me/listings", { url: "https://alpha.acme-tools.org/", category: "travel" }, t2)).error, "duplicate");
   process.env.SELF_SERVE_LISTING_WALLET = "1"; _resetRateLimits();
-  assert.equal((await post("/v1/advertisers/me/listings", { url: "https://x1.other-co.org/" }, t2)).status, 201);
-  assert.equal((await post("/v1/advertisers/me/listings", { url: "https://x2.other-co.org/" }, t2)).error, "rate_limited", "per-wallet listing limit");
+  assert.equal((await post("/v1/advertisers/me/listings", { url: "https://x1.other-co.org/", category: "travel" }, t2)).status, 201);
+  assert.equal((await post("/v1/advertisers/me/listings", { url: "https://x2.other-co.org/", category: "travel" }, t2)).error, "rate_limited", "per-wallet listing limit");
   process.env.SELF_SERVE_LISTING_WALLET = "50"; _resetRateLimits();
   // listing is in the catalogue (organic result)
   const r = await rec("vector database hosting semantic search"); assert.ok(r.response.results.some((x: any) => x.listing_id === a.listing_id), "new listing is searchable");
@@ -142,4 +144,27 @@ test("API-key advertisers are unaffected: no minimum beyond the legacy range, ke
   assert.match(a.api_key, /^adv_/);
   const t = await topup(a.api_key, 1000); assert.equal(t.status, 200);
   assert.equal((await get("/v1/advertisers/me", a.api_key)).created_via, "api_key");
+});
+
+test("category feeds relevance: a travel advertiser's listing matches a travel query; editing the category supersedes the listing and carries bid and cap", async () => {
+  _resetRateLimits(); _setListingChecker(async () => ({})); stub();
+  const w3 = privateKeyToAccount(generatePrivateKey());
+  await post("/v1/advertisers/signup", await acceptance(w3), (await signIn(w3, ["agent_owner"])).session_token);
+  const tok = (await signIn(w3)).session_token;
+  const hotel = await post("/v1/advertisers/me/listings", { url: `https://harbourview-${Date.now()}.test-site.org/`, category: "travel", name: "Harbour View Hotel", description: "Seafront boutique hotel with sea view rooms, breakfast and a short walk to the old town", tags: ["hotel", "seaside"] }, tok);
+  assert.equal(hotel.status, 201); assert.equal(hotel.category, "travel");
+  assert.equal((await pool.query("SELECT category FROM listings WHERE listing_id=$1", [hotel.listing_id])).rows[0].category, "travel");
+  const r = await rec("travel seaside hotel with breakfast near the old town"); assert.ok(r.response.results.some((x: any) => x.listing_id === hotel.listing_id), "matches the travel query");
+  assert.ok(!r.response.results.some((x: any) => "category" in x), "category is not part of the hashed response");
+  // fund + launch with a cap, then change the category
+  const tu = await topup(tok, limits().min_prepay_atomic); assert.equal(tu.status, 200);
+  assert.equal((await post("/v1/advertisers/me/campaigns", { listing_id: hotel.listing_id, bid_atomic: 100, spend_cap_atomic: 5000 }, tok)).status, 201);
+  assert.equal((await fetch(`${base}/v1/advertisers/me/listings/${hotel.listing_id}`, { method: "PUT", headers: { "content-type": "application/json", authorization: "Bearer " + tok }, body: JSON.stringify({ category: "pets" }) }).then(J)).status, 200);
+  const ed = (await pool.query("SELECT listing_id FROM listings WHERE supersedes=$1", [hotel.listing_id])).rows[0].listing_id;
+  const camps = (await get("/v1/advertisers/me/campaigns?all=1", tok)).campaigns;
+  assert.ok(!camps.some((c: any) => c.listing_id === hotel.listing_id), "old version is gone from the campaign list");
+  const c2 = camps.find((c: any) => c.listing_id === ed); assert.equal(c2.category, "pets"); assert.equal(c2.bid_atomic, 100); assert.equal(c2.spend_cap.spend_cap_atomic, 5000); assert.equal(c2.state, "active");
+  assert.equal((await fetch(`${base}/v1/advertisers/me/listings/${ed}`, { method: "PUT", headers: { "content-type": "application/json", authorization: "Bearer " + tok }, body: JSON.stringify({ category: "mcp" }) }).then(J)).field, "category");
+  assert.equal((await fetch(`${base}/v1/advertisers/me/listings/${hotel.listing_id}`, { method: "PUT", headers: { "content-type": "application/json", authorization: "Bearer " + tok }, body: JSON.stringify({ category: "food" }) }).then(J)).status, 404, "superseded version can no longer be edited");
+  assert.equal((await get("/v1/categories")).categories.length, (await get("/v1/advertisers/signup")).categories.length);
 });

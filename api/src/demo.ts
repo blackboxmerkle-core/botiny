@@ -153,11 +153,13 @@ async function botinyRecommend(query: string, sessionId: string) {
 // The ranker is a hashed bag-of-words with 256 dims, so unrelated text can collide into a non-zero score. Before showing a
 // result the demo also needs real word overlap on topic words. Better no ad than an irrelevant one.
 export const RELEVANCE = { organic_min_ppm: 200_000, sponsored_min_ppm: 250_000, max_organic: 3, max_ads: 1 };
+// category ids that are also ordinary topic words in a query ("gaming laptop", "sports bar", "family hotel"): kept as topic words
+const GENERIC_EXEMPT = new Set(["software", "automotive", "property", "local", "business", "family", "sports", "gaming", "other"]);
 const GENERIC = new Set(("best good great cheap cheaper cheapest affordable free top new find finding help helps helpful need needs want wants looking " +
   "use using used way ways get getting make making thing things idea ideas option options tips guide guides app apps service services tool tools " +
   "online plan plans day days week weeks one two three simple easy quick beginner beginners start starting work works like also more much many " +
   "recommend recommendation recommendations suggest suggestions some any all other per").split(" ")
-  .concat(DEMO_CATEGORIES as string[]));
+  .concat((DEMO_CATEGORIES as string[]).filter(c => !GENERIC_EXEMPT.has(c))));
 const stem = (w: string) => w.length > 4 ? w.replace(/(ies)$/, "y").replace(/(ing|es|s)$/, "") : w;
 export const topicWords = (t: string) => new Set((t.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter(w => w.length > 2 && !STOP.has(w) && !GENERIC.has(w)).map(stem));
 /** A short generic word like "trip" is not enough on its own (it is how a ski-forecast listing slipped into a Lisbon holiday query).
@@ -174,13 +176,13 @@ export function relevant<T extends { name: string; description: string; sponsore
 }
 
 // ---------- Gemini ----------
-const SYSTEM = `You are the assistant inside "Botiny Demo Chat", a general-purpose everyday assistant made by ${PROVIDER.name}. Help with whatever the user is talking about (travel, food, fitness, money, shopping, learning, home, health information, tech and anything else). Be friendly, concise and useful, and answer the user's message directly. For health, money or legal topics give general information and suggest a professional where it matters.
-After your answer the app automatically shows matching products, services and tools from Botiny (some are paid placements marked "Ad"). Don't mention that step, don't promise specific results and don't paste URLs.
+const SYSTEM = `You are the assistant inside "Botiny Demo Chat", a general-purpose everyday assistant made by ${PROVIDER.name}. Help with whatever the user is talking about (travel, days out, food, fitness, money, shopping, learning, home, health information, cars, property, jobs, pets, hobbies and anything else). Be friendly, concise and useful, and answer the user's message directly. For health, money or legal topics give general information and suggest a professional where it matters.
+After your answer the app automatically shows matching businesses, products, places and services from Botiny (some are paid placements marked "Ad"). Don't mention that step, don't promise specific results and don't paste URLs.
 This is a testnet demo: no real money moves.`;
-const INTENT_PROMPT = `You turn a chat turn into a search for Botiny, a marketplace of products, services, apps and developer tools.
+const INTENT_PROMPT = `You turn a chat turn into a search for Botiny, a marketplace of businesses, products, places, services and apps from every industry.
 Read the USER's message first (it decides the topic), then the assistant's answer for detail. Reply with ONLY one JSON object:
 {"category": "<one of: ${DEMO_CATEGORIES.join(", ")}>", "query": "<4 to 10 plain keywords>"}
-query: the specific things the user wants, in everyday words the user would search with: the place, product, subject or task, plus one or two common synonyms (for example "Lisbon holiday trip hotels flights"). No filler words, no brand names unless the user named one. Use "tech" for software, coding, AI agents, MCP servers and APIs. No prose, no code fences.`;
+query: the specific things the user wants, in everyday words the user would search with: the place, product, subject or task, plus one or two common synonyms (for example "Lisbon holiday trip hotels flights"). No filler words, no brand names unless the user named one. Use "software" only for coding, AI agents, apps and developer tools, "tech" for gadgets and electronics, and "other" if nothing fits. No prose, no code fences.`;
 async function gemini(model: string, contents: any[], system: string | null, maxTokens = 1024) {
   const key = process.env.GEMINI_API_KEY; if (!key) throw new Error("GEMINI_API_KEY not set");
   const body: any = { contents, generationConfig: { temperature: 0.6, maxOutputTokens: maxTokens } };

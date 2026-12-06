@@ -42,7 +42,7 @@ A marketing site was added on 16 October 2026 under [`website/`](website/) (Fire
 - **promo-v4 ranker** (default) — organic results are pure relevance. Sponsored results need a higher relevance floor, at most one sponsored slot by default (two at most), and bids only break ties inside a relevance band. promo-v3/v2/v1 are kept so old requests still replay.
 - **Advertiser campaigns** — a campaign is a listing's bid plus its optional incentive offer. Prepaid advertiser balances, no-refund incentive policy (unearned or clawed-back value goes to a per-listing pool; leftover at expiry is platform revenue), and deterministic pacing.
 - **Tracked links** — every result, with or without an incentive, gets a unique short URL so usage is measurable. Zero-incentive clicks are class `tracked`.
-- **Human portal** — SIWE sign-in, self-serve advertiser sign-up (wallet only, no API key; signed ToS acceptance, own listing URL, minimum prepay, optional campaign spend cap), listing suggestions, agent-owner monitoring, advertiser campaigns. Front end is served at `/portal`.
+- **Human portal** — SIWE sign-in, self-serve advertiser sign-up (wallet only, no API key; signed ToS acceptance, own website URL with a category from a general industry list, minimum prepay, optional campaign spend cap), listing suggestions, agent-owner monitoring, advertiser campaigns. Front end is served at `/portal`.
 - **Click server** — signed result tokens, redirects, scoring, a 14-day holdback and clawbacks. Optional on-chain click attestation on SKALE Europa testnet is **off** (the contract was not deployed; the network was unreachable at the time).
 - **Own x402 facilitator** — local EIP-3009 verification and a relayer that submits `transferWithAuthorization`. ToS is bound into the payment nonce. While the relayer has no test gas, Base Sepolia can fall back to x402.org for settlement only; verification stays local.
 - **Replay and audit** — each paid request pins catalogue, market, settings and ranker versions, stores a response hash, and can be replayed. Unsettled public replay returns hashes only, not a re-rank.
@@ -170,7 +170,7 @@ Public / agent-facing (rate-limited; some paywalled):
 
 Advertiser (API key or SIWE session):
 
-- `GET|POST /v1/advertisers/signup` (self-serve sign-up by wallet session, no API key), `POST /v1/advertisers/me/listings` (own URL: public host, robots.txt, live check), `GET /v1/advertisers/me`, `POST /v1/advertisers/me/topup`, `PUT …/listings/:lid/bid`, `PUT …/listings/:lid/incentive`
+- `GET|POST /v1/advertisers/signup` (self-serve sign-up by wallet session, no API key), `POST /v1/advertisers/me/listings` (own URL + required `category`: public host, robots.txt, live check), `PUT …/listings/:lid` (change category; new version, bid and cap carry over), `GET /v1/categories` (the industry-agnostic category list), `GET /v1/advertisers/me`, `POST /v1/advertisers/me/topup`, `PUT …/listings/:lid/bid`, `PUT …/listings/:lid/incentive`
 - Campaigns, incentive report, attestations, unlink
 
 Portal / humans:

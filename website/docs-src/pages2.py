@@ -1,4 +1,8 @@
 from lib import *
+import re as _re, pathlib as _pl
+# the advertiser category list is read from the API source so docs cannot drift from it
+CATEGORY_ROWS = [[f"<code>{i}</code>", l, e] for i, l, e in _re.findall(r'id: "([a-z]+)", label: "([^"]+)", example: "([^"]+)"', (_pl.Path(__file__).resolve().parents[2] / "api/src/categories.ts").read_text())]
+assert len(CATEGORY_ROWS) >= 20
 
 def sequence_siwe():
     actors = [("Browser", "portal sign-in page"), ("Wallet", "EOA: MetaMask, Rabby…"), ("Botiny API", "SIWE + sessions")]
@@ -21,7 +25,7 @@ def sequence_advertiser_signup():
         ("msg", 1, 0, "session cookie (60 min), no API key", "green", True),
         ("msg", 0, 1, "2. POST /v1/advertisers/signup\n{tos_sha256, issued_at, signature}", "blue", False),
         ("note", 1, 1, "verify the wallet's ToS signature,\ncreate adv:<wallet>, record acceptance", "yellow"),
-        ("msg", 0, 1, "3. POST /v1/advertisers/me/listings\n{url, name, description, kind, tags}", "blue", False),
+        ("msg", 0, 1, "3. POST /v1/advertisers/me/listings\n{url, category, name?, description?, tags?}", "blue", False),
         ("note", 1, 1, "public DNS, robots.txt allows us,\nURL answers, not a duplicate", "yellow"),
         ("msg", 0, 1, "4. POST /v1/advertisers/me/topup (x402)\nX-PAYMENT + ToS bound into the nonce", "blue", False),
         ("msg", 1, 2, "transferWithAuthorization (relayer pays gas)", "blue", False),
@@ -145,7 +149,7 @@ def advertisers():
 <ol class="steps">
 <li><b>Sign in with your wallet</b>On the <a href="{BASE}/portal/signin.html?as=advertiser">sign-in page</a> tick <i>Advertiser</i> and sign the free EIP-4361 message (same flow as <a href="agent-owners.html#signin">agent owners</a>). No transaction, no gas.</li>
 <li><b>Create the account</b>The portal's <a href="{BASE}/portal/advertiser-signup.html">Advertiser sign-up</a> page asks you to accept the Advertiser Terms of Service (current version shown there) with one more signature. The account id is <code>adv:&lt;first 20 hex of your address&gt;</code>, tied to that wallet. The signed acceptance is stored with the account, and every prepay later binds the same terms into the payment nonce.</li>
-<li><b>Add your listing</b>Give a URL (plus an optional name, description, kind and tags). Botiny checks that the host is public, that its <code>robots.txt</code> allows our crawler, and that the URL answers, then adds it to the catalogue as your listing. A URL already in the catalogue is refused.</li>
+<li><b>Add your listing</b>Give your website URL and pick a <a href="#categories">category</a> (a hotel, a bakery, a bike shop, a language school, an app: any industry). Name, description and keywords are optional and default to the page's own title and description. Botiny checks that the host is public, that its <code>robots.txt</code> allows our crawler, and that the URL answers, then adds it to the catalogue as your listing. A URL already in the catalogue is refused.</li>
 <li><b>Prepay</b>Top up with x402 from your own wallet (minimum <b>10,000</b> atomic = 0.01 test USDC, maximum 100,000). See below.</li>
 <li><b>Launch a campaign</b>Set a bid and, if you like, a <b>spend cap</b>: once your impression spend (base price + bid) reaches the cap, the campaign pauses itself. Your balance is always a hard limit too.</li>
 </ol>
@@ -158,26 +162,32 @@ def advertisers():
 #    issued-at: <ISO time>
 curl -s -X POST {BASE}/v1/advertisers/signup \\
   -H 'authorization: Bearer bts_…' -H 'content-type: application/json' \\
-  -d '{{"name":"Acme Tools","tos_sha256":"0x…","issued_at":"2026-12-06T12:00:00Z","signature":"0x…"}}'
+  -d '{{"name":"Harbour View Hotels","tos_sha256":"0x…","issued_at":"2026-12-06T12:00:00Z","signature":"0x…"}}'
 # => 201 {{"advertiser_id":"adv:…","created":true,"api_key":null,…}}
 
 # 3. Add a listing
 curl -s -X POST {BASE}/v1/advertisers/me/listings \\
   -H 'authorization: Bearer bts_…' -H 'content-type: application/json' \\
-  -d '{{"url":"https://example.com/","name":"Example","description":"What it does, 10 to 500 chars","kind":"site","tags":["travel"]}}'""", cap="Self-serve calls (a browser session cookie works the same way; send X-Botiny-Client with cookies)")}
+  -d '{{"url":"https://harbourview-hotel.example/","category":"travel","name":"Harbour View Hotel","description":"Seafront boutique hotel with breakfast, 10 to 500 chars","tags":["seaside","family friendly"]}}'
+# GET {BASE}/v1/categories lists the allowed category ids (also in GET /v1/advertisers/signup)
+# Change a category later (publishes a new version; bid, offer and spend cap carry over):
+curl -s -X PUT {BASE}/v1/advertisers/me/listings/lst_… -H 'authorization: Bearer bts_…' -H 'content-type: application/json' -d '{{"category":"entertainment"}}'""", cap="Self-serve calls (a browser session cookie works the same way; send X-Botiny-Client with cookies)")}
 {table(["Limit", "Value"], [
   ["Sign-ups", "10 per IP and 5 per wallet per hour"],
   ["New listings", "3 per wallet per hour, 20 per IP per day, 5 listings per account"],
   ["Prepay", "minimum 10,000 atomic (0.01 test USDC) for self-serve accounts, 20 per wallet and 60 per IP per hour"],
   ["Listing URL", "public hostname on port 80 or 443, DNS must resolve to public addresses, robots.txt must allow it, no credentials, not already listed"],
 ])}
+<h3 id="categories">Categories</h3>
+<p>Every listing belongs to one category, picked from a general list that covers any industry. The category is stored with the listing and folded into what Botiny matches on, so a travel listing is found by travel questions and a pet shop by pet questions. Software and developer tools are just one category among many. The demo chat uses the same list.</p>
+{table(["Category id", "Label", "For example"], CATEGORY_ROWS)}
 {note("blue", "Operators can still issue <code>adv_…</code> API keys for programmatic use. They keep working. A self-serve account has no key and cannot be unlinked from its wallet.")}
 {note("yellow", "Promoting a listing that is <b>already in the catalogue under someone else</b> needs ownership proof: use <i>Suggest data</i> and the claim step. Adding your own new URL needs no proof.")}
 
 <h2 id="account">Get an account with an API key (programmatic use)</h2>
 <ol class="steps">
 <li><b>Get an advertiser key</b>Advertiser accounts with <code>adv_…</code> API keys can still be issued by the Botiny operators for scripts and servers. Keep the key secret.</li>
-<li><b>Claim a listing</b>In the portal, <i>Suggest data</i> lets you submit your service and prove ownership with your wallet: a DNS TXT record, a <code>/.well-known/botiny.json</code> file or a file in your repo. Listing ownership is then transferred to your advertiser by an operator.</li>
+<li><b>Claim a listing</b>In the portal, <i>Suggest data</i> lets you submit your site and prove ownership with your wallet: a DNS TXT record, a <code>/.well-known/botiny.json</code> file or a file in your repo. Listing ownership is then transferred to your advertiser by an operator.</li>
 <li><b>Sign in with the Advertiser role</b>On the <a href="{BASE}/portal/signin.html">sign-in page</a> tick <i>Advertiser</i>, optionally paste your <code>adv_…</code> key to link it, and sign.</li>
 </ol>
 <p>After linking, you can call the advertiser API with either the key (<code>Authorization: Bearer adv_…</code>) or a portal session.</p>
