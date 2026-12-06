@@ -66,14 +66,24 @@
     $("#k-earned").textContent = usdc(t.earned_atomic); $("#k-offered").textContent = t.offered_atomic ? `up to ${usdc(t.offered_atomic)} on offer` : "incentives on clicks";
     $("#k-spend").textContent = usdc(t.advertiser_spend_atomic);
     $("#k-spons").textContent = c.reduce((a, x) => a + x.sponsored, 0); $("#k-clicks").textContent = c.reduce((a, x) => a + x.clicks, 0) + " clicks on tracked links";
-    $("#events").innerHTML = c.length ? c.slice().reverse().map(x => x.skipped ? `<div class="ev"><div class="t"><q>no query: ${esc(x.skip_reason || "small talk")}</q><span class="pill">skipped</span></div><div class="row"><span>${esc(x.model)}</span><span class="mono">nothing paid</span></div></div>` : `<div class="ev"><div class="t"><q>${esc(x.query)}</q><span class="pill ${x.payment_status === "settled" ? "g" : x.payment_status ? "y" : "r"}">${esc(x.payment_status || "not paid")}</span></div>
-      <div class="row"><span>Derived query</span><span class="mono">${x.intent_source === "model" ? "by the model" : "by keywords"}${x.category ? " · " + esc(x.category) : ""}</span></div>
+    // Fold every call except the newest; a new call re-folds the rest. Manual toggles are kept across the 4s refresh.
+    const list = c.slice().reverse(), keyOf = x => x.request_id || `skip:${x.at}:${x.skip_reason || ""}:${x.model || ""}`;
+    const newest = list[0] ? keyOf(list[0]) : "", box = $("#events"), reset = !box.dataset.newest || box.dataset.newest !== newest;
+    const wasOpen = new Set([...box.querySelectorAll("details.ev[open]")].map(el => el.dataset.key));
+    box.innerHTML = list.length ? list.map((x, i) => {
+      const key = keyOf(x), open = reset ? i === 0 : wasOpen.has(key);
+      const q = x.skipped ? `no query: ${esc(x.skip_reason || "small talk")}` : esc(x.query);
+      const pill = x.skipped ? `<span class="pill">skipped</span>` : `<span class="pill ${x.payment_status === "settled" ? "g" : x.payment_status ? "y" : "r"}">${esc(x.payment_status || "not paid")}</span>`;
+      const amt = x.skipped ? "nothing paid" : usdc(x.price_atomic);
+      const body = x.skipped ? `<div class="row"><span>${esc(x.model)}</span><span class="mono">nothing paid</span></div>` : `<div class="row"><span>Derived query</span><span class="mono">${x.intent_source === "model" ? "by the model" : "by keywords"}${x.category ? " · " + esc(x.category) : ""}</span></div>
       <div class="row"><span>Paid</span><span class="mono">${usdc(x.price_atomic)}</span></div>
       <div class="row"><span>Advertiser spend</span><span class="mono">${usdc(x.advertiser_spend_atomic)}</span></div>
       <div class="row"><span>Chat earned</span><span class="mono">${usdc(x.earned_atomic)}${x.clicks ? ` · ${x.clicks} click${x.clicks > 1 ? "s" : ""}` : ""}</span></div>
       <div class="row"><span>${esc(x.model)}</span><span>${x.tx_url ? `<a class="mono" href="${x.tx_url}" target="_blank" rel="noopener">${short(x.settle_tx)} ↗</a>` : '<span class="mono">no tx</span>'}</span></div>
-      <div class="row"><span>Request</span><a class="mono" href="/v1/requests/${esc(x.request_id)}/replay" target="_blank" rel="noopener">replay ${esc(String(x.request_id).slice(4, 12))} ↗</a></div></div>`).join("")
-      : '<div class="empty">No Botiny calls yet. Send a message.</div>';
+      <div class="row"><span>Request</span><a class="mono" href="/v1/requests/${esc(x.request_id)}/replay" target="_blank" rel="noopener">replay ${esc(String(x.request_id).slice(4, 12))} ↗</a></div>`;
+      return `<details class="ev"${open ? " open" : ""} data-key="${esc(key)}"><summary class="t"><q title="${q}">${q}</q>${pill}<span class="mono amt">${amt}</span></summary>${body}</details>`;
+    }).join("") : '<div class="empty">No Botiny calls yet. Send a message.</div>';
+    box.dataset.newest = newest;
   }
   function wallets() {
     const w = (label, a) => a ? `<div class="row"><span>${label}</span><a class="mono" href="${explorer}/address/${a}" target="_blank" rel="noopener">${short(a)} ↗</a></div>` : "";

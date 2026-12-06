@@ -45,7 +45,13 @@ header .sp{flex:1}header nav a{color:var(--sub);font-weight:500;margin-left:16px
 .lbl{font:600 11px "JetBrains Mono";color:var(--mute);text-transform:uppercase;letter-spacing:.1em;margin:16px 0 8px}
 .row{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;padding:3px 0}.row span:first-child{color:var(--sub)}
 .ev{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px;font-size:12.5px}
-.ev .t{display:flex;justify-content:space-between;gap:6px;margin-bottom:4px}.ev q{color:var(--ink);font-weight:500}
+.ev .t{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:0;cursor:pointer;list-style:none}
+.ev .t::-webkit-details-marker,.ev .t::marker{display:none;content:""}
+.ev .t::before{content:"";width:0;height:0;border-left:5px solid var(--mute);border-top:4px solid transparent;border-bottom:4px solid transparent;flex-shrink:0;transition:transform .15s}
+.ev[open] .t{margin-bottom:4px}.ev[open] .t::before{transform:rotate(90deg)}
+.ev .t:focus-visible{outline:2px solid var(--blue);outline-offset:2px;border-radius:6px}
+.ev q{color:var(--ink);font-weight:500;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev .amt{flex-shrink:0;white-space:nowrap}
 .empty{color:var(--mute);font-size:12.5px;border:1px dashed var(--line);border-radius:12px;padding:14px;text-align:center}
 .typing{display:inline-flex;gap:4px}.typing i{width:6px;height:6px;border-radius:50%;background:var(--mute);animation:b 1s infinite}.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
 @keyframes b{0%,80%{opacity:.25}40%{opacity:1}}

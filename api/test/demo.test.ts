@@ -171,5 +171,8 @@ test("demo HTML is no-cache with versioned assets and a build footer; no fiction
   assert.match(css, /hr\.nomatch/); assert.match(css, /#86efac/); assert.match(css, /#15803d/); assert.match(css, /#e5e7eb/); assert.match(css, /#9ca3af/);
   assert.match(css, /bottom:\s*6px/); assert.match(css, /:focus-visible/); assert.match(css, /\.pill\.mute/); assert.doesNotMatch(css, /\.clicked|#4ade80/);
   assert.match(js, /isAd/); assert.doesNotMatch(js, /classList\.add\("clicked"\)/);
+  assert.match(js, /<details class="ev"/); assert.match(js, /<summary class="t">/);
+  assert.match(js, /reset \? i === 0 : wasOpen\.has\(key\)/); assert.match(js, /dataset\.newest/);
+  assert.match(css, /text-overflow:\s*ellipsis/); assert.match(css, /\.ev \.t:focus-visible/);
 
 });
