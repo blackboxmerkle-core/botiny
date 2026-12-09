@@ -51,3 +51,5 @@ pre{background:var(--ink);color:#E6E9EF;border-radius:12px;padding:16px;font:12p
 #signin-copy,#signin-preview{max-width:440px;width:100%}
 #signin-copy #connect{width:100%;justify-content:center}
 #signin-copy .note,#signin-copy details.card{width:100%;max-width:100%}
+button.wallet{width:100%;text-align:left;font:inherit;font-weight:600;color:inherit;cursor:pointer}
+button.wallet:hover{border-color:var(--blue)}

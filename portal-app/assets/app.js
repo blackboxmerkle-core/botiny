@@ -120,12 +120,15 @@ PAGES.signin = async () => {
   l.innerHTML = `<span class="net">testnet · base-sepolia</span><h1 style="font-size:34px;margin:14px 0 8px">Sign in with Ethereum</h1><p class="sub mb">No passwords, no accounts. Sign a message (EIP-4361) with the wallet that owns your agents or funds your campaigns. Signing is free and sends no transaction.</p>
   <label>I'm signing in as</label><div class="grid g2 mb"><label class="role on"><input type="checkbox" id="r-agent" checked disabled> <b>Agent owner</b><p>See agents by wallet, spend, clicks and incentive earnings. Always included.</p></label><label class="role"><input type="checkbox" id="r-adv"> <b>Advertiser</b><p>Create an account with just your wallet. No API key needed.</p></label></div>
   <div class="field" id="keyrow" style="display:none"><label>Existing advertiser API key (optional, only to link an account you already have)</label><input id="apikey" class="mono" placeholder="adv_…" autocomplete="off"><div class="hint">Checked by hash server-side; never stored in this browser.</div></div>
-  <button class="btn" id="connect">Connect browser wallet &amp; sign</button>
+  <label>Connect wallet</label>
+  <button type="button" class="wallet" data-wallet="coinbase"><div class="dot" style="background:var(--blue)"></div>Coinbase Wallet<span>browser extension</span></button>
+  <button type="button" class="wallet" data-wallet="walletconnect"><div class="dot" style="background:var(--red)"></div>WalletConnect<span>not available yet</span></button>
+  <button type="button" class="wallet" data-wallet="injected" id="connect"><div class="dot" style="background:var(--yellow)"></div>Browser wallet<span>MetaMask, Rabby…</span></button>
   <div class="note mt"><b>EOA wallets only for now.</b> Smart-contract wallets (for example Coinbase Smart Wallet, Safe, or ERC-1271 / ERC-6492 signatures) can't sign in yet. Use an externally owned account such as MetaMask, Rabby, or Coinbase Wallet in EOA mode.</div>
   <div id="out" class="mt"></div>
   <details class="card mt" id="link"><summary style="cursor:pointer;font-weight:600">Already signed in? Link an advertiser API key</summary><div class="mt row"><input id="lk" class="mono" placeholder="adv_…" style="flex:1"><button class="btn ghost sm" id="lkbtn">Link</button></div><div id="lkout"></div></details>
   <p class="muted mt" style="font-size:12px">By signing you agree to the portal terms. <a href="../docs/" style="color:var(--blue)">Read the docs</a>.</p>`;
-  r.innerHTML = `<div class="card"><div class="row sp mb"><b>Message to sign</b><span class="muted" id="nn">fetching nonce…</span></div><pre id="msg">—</pre></div>`;
+  r.innerHTML = `<div class="card"><div class="row sp mb"><b>Message to sign</b><span class="muted" id="nn">fetching nonce…</span></div><pre id="msg">—</pre><div class="row mt"><button type="button" class="btn" data-wallet="injected" id="sign-btn">Sign with browser wallet</button></div></div>`;
   if (location.hash === '#advertiser' || qs.get('as') === 'advertiser') { $('#r-adv').checked = true; $('#r-adv').closest('.role').classList.add('on'); }
   $('#r-adv').onchange = e => { $('#keyrow').style.display = e.target.checked ? '' : 'none'; e.target.closest('.role').classList.toggle('on', e.target.checked); };
   let nonce;
@@ -134,17 +137,23 @@ PAGES.signin = async () => {
     const now = new Date(), exp = new Date(+now + 10 * 60e3);
     return `${n.domain} wants you to sign in with your Ethereum account:\n${addr}\n\n${n.statement}\n\nURI: ${n.uri}\nVersion: ${n.version}\nChain ID: ${n.chain_id}\nNonce: ${n.nonce}\nIssued At: ${now.toISOString()}\nExpiration Time: ${exp.toISOString()}\nResources:\n${res.map(x => '- ' + x).join('\n')}`;
   };
-  try { nonce = await api('/v1/auth/siwe/nonce'); $('#nn').textContent = 'chain ' + nonce.chain_id; $('#msg').textContent = build('0x…your address', nonce); }
-  catch (e) { $('#out').innerHTML = errorBox(e); }
-  $('#connect').onclick = async () => {
+  const pickProvider = (kind) => {
+    const e = window.ethereum; if (!e) return null;
+    const list = Array.isArray(e.providers) && e.providers.length ? e.providers : [e];
+    if (kind === 'coinbase') return list.find(p => p.isCoinbaseWallet) || (e.isCoinbaseWallet ? e : null);
+    return list.find(p => !p.isCoinbaseWallet) || e;
+  };
+  const signIn = async (kind) => {
     const out = $('#out');
-    if (!window.ethereum) { out.innerHTML = '<div class="note red"><b>No browser wallet found.</b> Install an EOA wallet extension (MetaMask, Rabby) and reload. WalletConnect isn\'t wired in this no-build front end.</div>'; return; }
+    if (kind === 'walletconnect') { out.innerHTML = '<div class="note red" role="alert"><b>WalletConnect is not available yet.</b> Use a browser wallet extension (MetaMask, Rabby or the Coinbase Wallet extension) instead.</div>'; return; }
+    const provider = pickProvider(kind);
+    if (!provider) { out.innerHTML = `<div class="note red" role="alert"><b>No wallet detected.</b> ${kind === 'coinbase' ? 'The Coinbase Wallet extension was not found in this browser. ' : 'No browser wallet extension was found. '}Install MetaMask, Rabby or the Coinbase Wallet extension, then reload this page. Nothing was signed.</div>`; return; }
     try {
       out.innerHTML = loading('Waiting for wallet…');
-      const [addr] = await ethereum.request({ method: 'eth_requestAccounts' });
+      const [addr] = await provider.request({ method: 'eth_requestAccounts' });
       nonce = await api('/v1/auth/siwe/nonce');                      // fresh single-use nonce (5 min)
       const message = build(toChecksum(addr), nonce); $('#msg').textContent = message;
-      const signature = await ethereum.request({ method: 'personal_sign', params: [utf8hex(message), addr] });
+      const signature = await provider.request({ method: 'personal_sign', params: [utf8hex(message), addr] });
       const body = { message, signature }; const k = $('#apikey').value.trim(); if ($('#r-adv').checked && k) body.api_key = k;
       const s = await api('/v1/auth/siwe/verify', { method: 'POST', body });
       sessionStorage.setItem('botiny.bts', s.session_token);
@@ -157,6 +166,9 @@ PAGES.signin = async () => {
       out.innerHTML = e.code === 4001 ? '<div class="note">Signature request cancelled.</div>' : errorBox(Object.assign(e, { message: map[e.code] || e.message }), false);
     }
   };
+  document.querySelectorAll('[data-wallet]').forEach(b => { b.dataset.bound = '1'; b.addEventListener('click', () => signIn(b.dataset.wallet)); });
+  try { nonce = await api('/v1/auth/siwe/nonce'); $('#nn').textContent = 'chain ' + nonce.chain_id; $('#msg').textContent = build('0x…your address', nonce); }
+  catch (e) { $('#msg').textContent = build('0x…your address', { domain: location.host, uri: location.origin + location.pathname, version: '1', chain_id: 84532, nonce: '(not loaded)', statement: 'Sign in to Botiny (testnet).' }); $('#nn').textContent = 'nonce unavailable'; $('#out').innerHTML = errorBox(e); }
   $('#lkbtn').onclick = async () => {
     try { const r = await api('/v1/advertisers/me/link-key', { method: 'POST', body: { api_key: $('#lk').value.trim() } }); $('#lkout').innerHTML = `<div class="note blue mt"><b>Linked</b> advertiser ${esc(r.advertiser_id)}.</div>`; }
     catch (e) { const m = { api_key_invalid: 'API key invalid.', api_key_linked_elsewhere: 'This key\'s advertiser is linked to another wallet.', wallet_linked_elsewhere: 'This wallet is already linked to another advertiser.', no_session: 'Sign in first.' }; $('#lkout').innerHTML = errorBox(Object.assign(e, { message: m[e.code] || e.message }), false); }
@@ -504,6 +516,16 @@ PAGES.advertiser = async m => {
 
 // ---------- boot ----------
 (async () => {
+  if (PAGE === 'signin') document.addEventListener('click', e => {   // wallet buttons in the static markup (before the live view renders, or in sample mode)
+    const b = e.target.closest('[data-wallet]'); if (!b || b.dataset.bound) return;
+    const out = document.querySelector('#signin-copy') || document.querySelector('.auth .l');
+    let n = document.getElementById('static-wallet-msg');
+    if (!n) { n = document.createElement('div'); n.id = 'static-wallet-msg'; n.className = 'note red mt'; n.setAttribute('role', 'alert'); out?.appendChild(n); }
+    n.innerHTML = b.dataset.wallet === 'walletconnect'
+      ? "<b>WalletConnect is not available yet.</b> Use a browser wallet extension (MetaMask, Rabby or the Coinbase Wallet extension)."
+      : window.ethereum ? "<b>The sign-in view is still loading.</b> Try again in a moment."
+      : "<b>No wallet detected.</b> Install a browser wallet extension (MetaMask, Rabby or the Coinbase Wallet extension), then reload this page. Nothing was signed.";
+  });
   if (MODE === 'sample') {   // fallback: keep the static mockup content, add a banner
     const t = document.querySelector('main.main') || document.querySelector('.auth .l');
     t?.insertAdjacentHTML('afterbegin', `<div class="note mb"><b>Sample data mode.</b> Nothing here comes from the API. <button class="btn sm" data-live>Switch to live API</button></div>`);

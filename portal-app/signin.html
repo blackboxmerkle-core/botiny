@@ -2,21 +2,21 @@
 <div id="signin-copy" style="max-width:440px"><span class="net">testnet · base-sepolia</span><h1 style="font-size:34px;margin:14px 0 8px">Sign in with Ethereum</h1><p class="sub mb">No passwords, no accounts. Sign a message (EIP-4361) with the wallet that owns your agents or funds your campaigns.</p>
 <label>I'm signing in as</label><div class="grid g2 mb"><div class="role on"><b>Agent owner</b><p>See agents by wallet, spend, clicks and incentive earnings.</p></div><div class="role on"><b>Advertiser</b><p>Listings, promotion bids, click incentives, top-ups.</p></div></div>
 <label>Connect wallet</label>
-<a class="wallet" href="overview.html"><div class="dot" style="background:var(--blue)"></div>Coinbase Wallet<span>Base · recommended</span></a>
-<a class="wallet" href="overview.html"><div class="dot" style="background:var(--red)"></div>WalletConnect<span>any EVM wallet</span></a>
-<a class="wallet" href="overview.html"><div class="dot" style="background:var(--yellow)"></div>Browser wallet (injected)<span>MetaMask, Rabby…</span></a>
-<details class="card mt" style="padding:14px"><summary style="cursor:pointer;font-weight:600">Advertiser: link an existing API key (optional)</summary><div class="mt"><div class="field"><label>Advertiser API key</label><input class="mono" placeholder="btn_test_••••••••••••••••"><div class="hint">Links your existing advertiser record to this wallet after you sign. Key is verified server-side and never stored in the browser.</div></div><a class="btn ghost sm" href="overview.html">Link after sign-in</a></div></details>
+<button type="button" class="wallet" data-wallet="coinbase"><div class="dot" style="background:var(--blue)"></div>Coinbase Wallet<span>browser extension</span></button>
+<button type="button" class="wallet" data-wallet="walletconnect"><div class="dot" style="background:var(--red)"></div>WalletConnect<span>not available yet</span></button>
+<button type="button" class="wallet" data-wallet="injected"><div class="dot" style="background:var(--yellow)"></div>Browser wallet<span>MetaMask, Rabby…</span></button>
+<details class="card mt" style="padding:14px"><summary style="cursor:pointer;font-weight:600">Advertiser: link an existing API key (optional)</summary><div class="mt"><div class="field"><label>Advertiser API key</label><input class="mono" placeholder="btn_test_••••••••••••••••"><div class="hint">Links your existing advertiser record to this wallet after you sign. Key is verified server-side and never stored in the browser.</div></div><span class="muted" style="font-size:12px">Link it after you sign in, under "Already signed in? Link an advertiser API key".</span></div></details>
 <p class="muted mt" style="font-size:12px">By signing you agree to the portal terms. Signing is free and sends no transaction. <a href="../docs/" style="color:var(--blue)">Read the docs</a>. Or <a href="../demo/" style="color:var(--blue)">try the demo</a>: a chat app whose agent pays Botiny live on testnet.</p></div></div>
-<div class="r"><div id="signin-preview" style="max-width:440px;width:100%"><div class="card"><div class="row sp mb"><b>Signature request</b><span class="sample">◆ sample data</span></div><pre>botiny.si wants you to sign in with your Ethereum account:
+<div class="r"><div id="signin-preview" style="max-width:440px;width:100%"><div class="card"><div class="row sp mb"><b>Signature request</b><span class="sample">◆ sample data</span></div><pre><span class="siwe-domain"></span> wants you to sign in with your Ethereum account:
 0x5A3e0000000000000000000000000000000C0DE
 
 Sign in to the Botiny portal.
 
-URI: https://portal.botiny.si
+URI: <span class="siwe-uri"></span>
 Version: 1
 Chain ID: 84532
 Nonce: 8f2kQ1zX
 Issued At: 2026-10-13T13:41:00Z
 Resources:
 - botiny:role:agent_owner
-- botiny:role:advertiser</pre><div class="row mt"><a class="btn ghost" href="#">Cancel</a><a class="btn" href="overview.html">Sign</a></div></div></div></div></div><script src="assets/config.js"></script><script type="module" src="assets/app.js" data-page="signin"></script></body></html>
+- botiny:role:advertiser</pre><div class="row mt"><button type="button" class="btn ghost" id="cancel-sign">Cancel</button><button type="button" class="btn" data-wallet="injected" id="sign-sample">Sign</button></div></div></div></div></div><script src="assets/config.js"></script><script type="module" src="assets/app.js" data-page="signin"></script><script>document.querySelectorAll(".siwe-domain").forEach(e=>e.textContent=location.host);document.querySelectorAll(".siwe-uri").forEach(e=>e.textContent=location.origin+location.pathname);</script></body></html>
