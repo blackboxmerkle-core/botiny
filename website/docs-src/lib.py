@@ -12,6 +12,8 @@ NAV = [
     ("advertisers.html", "Advertisers", "Prepay, bid, incentives"),
     ("api.html", "API reference", "Every public endpoint"),
     ("clicks-and-proofs.html", "Clicks and proofs", "Tracking, replay, attestation"),
+    ("verifiable.html", "What's verifiable", "What is proven, what is not"),
+    ("privacy.html", "Privacy", "What is shared and stored"),
     ("faq.html", "FAQ and testnet notes", "Limits, errors, caveats"),
 ]
 

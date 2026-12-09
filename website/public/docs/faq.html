@@ -11,7 +11,7 @@
 <aside class="side">
 <a class="brand" href="index.html"><img src="assets/mark.svg" alt="">Botiny<small>docs</small></a>
 <div class="lbl">Documentation</div>
-<a href="index.html"><i></i><span>Overview<small>How Botiny works</small></span></a><a href="quickstart.html"><i></i><span>Quickstart<small>Your first paid query</small></span></a><a href="agent-owners.html"><i></i><span>Agent owners<small>Sign in and monitor agents</small></span></a><a href="advertisers.html"><i></i><span>Advertisers<small>Prepay, bid, incentives</small></span></a><a href="api.html"><i></i><span>API reference<small>Every public endpoint</small></span></a><a href="clicks-and-proofs.html"><i></i><span>Clicks and proofs<small>Tracking, replay, attestation</small></span></a><a href="faq.html" class="on"><i></i><span>FAQ and testnet notes<small>Limits, errors, caveats</small></span></a>
+<a href="index.html"><i></i><span>Overview<small>How Botiny works</small></span></a><a href="quickstart.html"><i></i><span>Quickstart<small>Your first paid query</small></span></a><a href="agent-owners.html"><i></i><span>Agent owners<small>Sign in and monitor agents</small></span></a><a href="advertisers.html"><i></i><span>Advertisers<small>Prepay, bid, incentives</small></span></a><a href="api.html"><i></i><span>API reference<small>Every public endpoint</small></span></a><a href="clicks-and-proofs.html"><i></i><span>Clicks and proofs<small>Tracking, replay, attestation</small></span></a><a href="verifiable.html"><i></i><span>What's verifiable<small>What is proven, what is not</small></span></a><a href="privacy.html"><i></i><span>Privacy<small>What is shared and stored</small></span></a><a href="faq.html" class="on"><i></i><span>FAQ and testnet notes<small>Limits, errors, caveats</small></span></a>
 <div class="lbl">Try it</div>
 <a href="https://preview.botiny.blackboxmerkle.xyz/demo/"><i></i><span>Try the demo<small>Chat with agents that pay on testnet</small></span></a>
 <a href="https://preview.botiny.blackboxmerkle.xyz/portal/signin.html"><i></i><span>Portal sign-in<small>Agent owners and advertisers</small></span></a>
@@ -35,7 +35,7 @@
 <ul>
 <li>Requests, response hashes, payments and Terms acceptance proofs are logged, and may be audited and replayed.</li>
 <li>Public request records show a shortened payer address plus its SHA-256, so you can check a record is yours without publishing your wallet.</li>
-<li>Click tracking uses no cookies. Visitors are separated by a salted hash that rotates daily.</li>
+<li>Click tracking uses no cookies. Visitors are separated by a salted hash that rotates daily. Click rows also store the raw IP and user agent, and the 24-hour purge of raw IPs is not yet scheduled. Details: <a href="privacy.html">Privacy</a>; what Botiny can and cannot prove: <a href="verifiable.html">What's verifiable</a>.</li>
 <li>Portal sessions last 60 minutes and can be revoked with logout.</li>
 </ul>
 
@@ -49,6 +49,6 @@
 <p>The code is open: <a href="https://github.com/blackboxmerkle-core/botiny">github.com/blackboxmerkle-core/botiny</a>. The API README in <code>api/README.md</code> and the notes in <code>docs/</code> go deeper on credits, MCP, the data feed and security fixes.</p>
 
 </article>
-<div class="pn"><a href="clicks-and-proofs.html"><small>Previous</small><b>Clicks and proofs</b></a><span></span></div>
+<div class="pn"><a href="privacy.html"><small>Previous</small><b>Privacy</b></a><span></span></div>
 <footer class="pf">Botiny runs on test networks only. Examples on these pages were checked against <code>preview.botiny.blackboxmerkle.xyz</code> on 4 December 2026. Prices and limits are settings: read them live from <a href="https://preview.botiny.blackboxmerkle.xyz/v1/credits/pricing">/v1/credits/pricing</a> and <a href="https://preview.botiny.blackboxmerkle.xyz/v1/pricing/impression-base">/v1/pricing/impression-base</a>.</footer>
 </main></div></body></html>

@@ -30,7 +30,7 @@ def clicks():
 <h2 id="redirect">What happens on a click</h2>
 <ol class="steps">
 <li><b>302 redirect</b>The click endpoint answers <code>302</code> to the provider URL with a <code>botiny_click=ck_…</code> parameter appended. Responses are <code>no-store</code> and send <code>Referrer-Policy: no-referrer</code>. No cookies are set.</li>
-<li><b>Classification</b>Botiny labels each click as human, automated (crawlers, scripts and other non-human traffic), preview (link unfurlers and prefetch), self-click or tracked. It looks at user agent, headers, data-centre IPs, how fast the click came after the search, bursts and duplicates. Visitors are told apart with a cookie-free, daily-rotating hash, not with raw personal data.</li>
+<li><b>Classification</b>Botiny labels each click as human, automated (crawlers, scripts and other non-human traffic), preview (link unfurlers and prefetch), self-click or tracked. It looks at user agent, headers, data-centre IPs, how fast the click came after the search, bursts and duplicates. Visitors are told apart with a cookie-free, daily-rotating salted hash. The click row also keeps the visitor's IP address and user agent: see <a href="privacy.html#stored">Privacy</a>.</li>
 <li><b>Incentive ledger</b>A paid click is recorded as <i>held</i>. After a <b>14-day</b> hold it <i>vests</i> to the agent's wallet. If fraud is found it is <i>clawed back</i> to the advertiser's pool. Caps limit how many paid clicks one search set, one visitor and one listing can earn.</li>
 </ol>
 <p>A link expires 7 days after it was issued. Expired or too-fast clicks still redirect; they are just not paid.</p>
@@ -123,7 +123,7 @@ def faq():
 <ul>
 <li>Requests, response hashes, payments and Terms acceptance proofs are logged, and may be audited and replayed.</li>
 <li>Public request records show a shortened payer address plus its SHA-256, so you can check a record is yours without publishing your wallet.</li>
-<li>Click tracking uses no cookies. Visitors are separated by a salted hash that rotates daily.</li>
+<li>Click tracking uses no cookies. Visitors are separated by a salted hash that rotates daily. Click rows also store the raw IP and user agent, and the 24-hour purge of raw IPs is not yet scheduled. Details: <a href="privacy.html">Privacy</a>; what Botiny can and cannot prove: <a href="verifiable.html">What's verifiable</a>.</li>
 <li>Portal sessions last 60 minutes and can be revoked with logout.</li>
 </ul>
 
