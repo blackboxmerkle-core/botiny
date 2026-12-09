@@ -188,7 +188,7 @@ Paused until the profitability models are signed off. When work resumes, already
 - Funding the relayer with test gas so Base Sepolia does not need the x402.org fallback.
 - Deploying ClickAttestation if SKALE Europa testnet is reachable, or leaving attestation off.
 - Optional leftover security items: an `eth_getCode` gate on EIP-1271, an AbortSignal on that RPC call, disabling ERC-6492, correcting the 4 KB signature-cap units, and storing empty `settle_tx` as NULL.
-- Moving off ngrok to real hosting (for example botiny.si) — a product decision, not started.
+- Moving off ngrok to real hosting: done. The preview runs at https://preview.botiny.blackboxmerkle.xyz. A second hostname (for example botiny.si) is not configured.
 - Product decisions still open: a 15% take rate, web page show checks, a free taster (or dropping any “up to 3 free results” claim), whether to supersede the fixture listings, and whether to refund `req_fc35e099` (flagged `settle_review`).
 
 A Docker daemon listening on `0.0.0.0:2375` was reported during the security review. It is sandbox infrastructure, not something this repository controls.
