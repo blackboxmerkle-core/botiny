@@ -124,7 +124,8 @@
                 <a href="#opportunity" class="hover:text-white transition-colors">The Opportunity</a>
                 <a href="#how-it-flows" class="hover:text-white transition-colors">How It Flows</a>
                 <a href="#revenue-split" class="hover:text-white transition-colors">Revenue Split</a>
-                <a href="#why-we-win" class="hover:text-white transition-colors">Why We Win</a>
+                <a href="#privacy" class="hover:text-white transition-colors">Privacy</a>
+                <a href="#why-we-win" class="hover:text-white transition-colors">Why Botiny</a>
                 <a href="https://preview.botiny.blackboxmerkle.xyz/docs/" data-botiny-path="/docs/" target="_blank" rel="noopener noreferrer" class="hover:text-white transition-colors">Docs</a>
             </nav>
 
@@ -150,7 +151,8 @@
             <a href="#opportunity" class="block text-gray-300 hover:text-white py-2">The Opportunity</a>
             <a href="#how-it-flows" class="block text-gray-300 hover:text-white py-2">How It Flows</a>
             <a href="#revenue-split" class="block text-gray-300 hover:text-white py-2">Revenue Split</a>
-            <a href="#why-we-win" class="block text-gray-300 hover:text-white py-2">Why We Win</a>
+            <a href="#privacy" class="block text-gray-300 hover:text-white py-2">Privacy</a>
+            <a href="#why-we-win" class="block text-gray-300 hover:text-white py-2">Why Botiny</a>
             <a href="https://preview.botiny.blackboxmerkle.xyz/docs/" data-botiny-path="/docs/" target="_blank" rel="noopener noreferrer" class="block text-gray-300 hover:text-white py-2">Docs</a>
             <a href="https://preview.botiny.blackboxmerkle.xyz/" data-botiny-path="/" target="_blank" rel="noopener noreferrer" class="block w-full text-center py-3 rounded-full bg-botiny-blue text-white font-medium">Open testnet</a>
             <a href="#waitlist" class="block w-full text-center py-3 rounded-full border border-white/20 text-white font-medium">Join Waitlist</a>
@@ -197,7 +199,7 @@
 
             <!-- Subheadline -->
             <p class="max-w-3xl mx-auto text-lg sm:text-xl text-gray-300 mb-10 leading-relaxed font-normal">
-                AI providers turn what they know about their users into exactly the right result at the right moment. Advertisers go from <span class="text-white font-semibold underline decoration-botiny-red/60 decoration-2">scatter gun</span> to <span class="text-white font-semibold underline decoration-botiny-green/60 decoration-2">rail gun</span>, with incentives.
+                An AI provider turns what a user is asking for into a short, generic query, and Botiny returns matching results at the right moment. Advertisers move from <span class="text-white font-semibold underline decoration-botiny-red/60 decoration-2">scatter gun</span> keyword buying to <span class="text-white font-semibold underline decoration-botiny-green/60 decoration-2">targeted</span> results, with optional click incentives.
             </p>
 
             <!-- Hero Form / Waitlist Quick Signup -->
@@ -211,9 +213,10 @@
                         Get Early Access
                     </button>
                 </form>
-                <div id="hero-waitlist-success" class="hidden mt-3 text-sm text-botiny-green font-medium flex items-center justify-center space-x-2">
+                <p id="hero-waitlist-error" role="alert" class="hidden mt-3 text-sm text-botiny-red text-center"></p>
+                <div id="hero-waitlist-success" role="status" aria-live="polite" class="hidden mt-3 text-sm text-botiny-green font-medium flex items-center justify-center space-x-2">
                     <i class="fa-solid fa-circle-check"></i>
-                    <span>You're on the list! Position #<span class="waitlist-pos">4,892</span></span>
+                    <span id="hero-waitlist-msg">You're on the list</span>
                 </div>
                 <p class="mt-4 text-sm text-gray-400">
                     Or try it now:
@@ -222,16 +225,17 @@
                 </p>
             </div>
 
-            <!-- Stats Ticker / Highlight Cards -->
+            <!-- Stats Ticker / Highlight Cards. Each figure links to the original report or press release. -->
             <div class="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-5xl mx-auto text-left">
-                
+
                 <div class="glass-card p-6 rounded-2xl border-l-4 border-l-botiny-red hover:translate-y-[-2px] transition-transform">
                     <div class="flex items-center justify-between mb-2">
                         <span class="text-xs uppercase tracking-wider text-gray-400 font-semibold">2025 Invalid Traffic</span>
                         <i class="fa-solid fa-triangle-exclamation text-botiny-red"></i>
                     </div>
                     <div class="font-display text-3xl lg:text-4xl font-bold text-white mb-1">$63 Billion</div>
-                    <p class="text-xs text-gray-400">Lost entirely to fake clicks, automated traffic, and non-converting impressions.</p>
+                    <p class="text-xs text-gray-400">Estimated global ad spend lost to invalid traffic in 2025: bots, fraudulent and accidental clicks.</p>
+                    <p class="mt-3 text-[10px] leading-snug text-gray-500">Source: Lunio, <a href="https://www.lunio.ai/hubfs/Global%20Invalid%20Traffic%20Report%202026.pdf" target="_blank" rel="noopener noreferrer" class="underline hover:text-gray-300">The Global Invalid Traffic Report 2026</a> (Jan 2026). An 8.51% invalid-click rate over 2.7 billion clicks, applied to $740B+ of 2025 ad spend. Lunio sells invalid-traffic detection.</p>
                 </div>
 
                 <div class="glass-card p-6 rounded-2xl border-l-4 border-l-botiny-yellow hover:translate-y-[-2px] transition-transform">
@@ -240,16 +244,18 @@
                         <i class="fa-solid fa-arrow-trend-down text-botiny-yellow"></i>
                     </div>
                     <div class="font-display text-3xl lg:text-4xl font-bold text-white mb-1">$26.8 Billion</div>
-                    <p class="text-xs text-gray-400">Wasted each year due to poor targeting and blind keyword matching.</p>
+                    <p class="text-xs text-gray-400">Global programmatic media value still lost each year to supply-chain inefficiencies.</p>
+                    <p class="mt-3 text-[10px] leading-snug text-gray-500">Source: Association of National Advertisers (ANA), <a href="https://www.ana.net/content/show/id/pr-2025-08-programmatictrans" target="_blank" rel="noopener noreferrer" class="underline hover:text-gray-300">Q2 2025 Programmatic Transparency Benchmark</a> (press release, 14 Aug 2025).</p>
                 </div>
 
                 <div class="glass-card p-6 rounded-2xl border-l-4 border-l-botiny-blue hover:translate-y-[-2px] transition-transform">
                     <div class="flex items-center justify-between mb-2">
                         <span class="text-xs uppercase tracking-wider text-gray-400 font-semibold">Forecast Ad Fraud (2028)</span>
-                        <i class="fa-solid fa-chart-line-up text-botiny-blue"></i>
+                        <i class="fa-solid fa-chart-line text-botiny-blue"></i>
                     </div>
                     <div class="font-display text-3xl lg:text-4xl font-bold text-white mb-1">$172 Billion</div>
-                    <p class="text-xs text-gray-400">Projected rise from $84B without cryptographic AI intent verification.</p>
+                    <p class="text-xs text-gray-400">Forecast annual ad spend lost to ad fraud by 2028, up from an estimated $84B in 2023.</p>
+                    <p class="mt-3 text-[10px] leading-snug text-gray-500">Source: Juniper Research, <a href="https://www.prnewswire.com/news-releases/new-ad-fraud-study-22-of-online-ad-spend-is-wasted-due-to-ad-fraud-in-2023-according-to-juniper-research-301938050.html" target="_blank" rel="noopener noreferrer" class="underline hover:text-gray-300">ad fraud study press release</a> (26 Sep 2023); the full figures ($84.2B, $172.3B) are in its <a href="https://fraudblocker.com/wp-content/uploads/2023/09/Ad-Fraud-Whitepaper_Juniper-Research.pdf" target="_blank" rel="noopener noreferrer" class="underline hover:text-gray-300">white paper</a>, produced with Fraud Blocker. A forecast, not a measurement.</p>
                 </div>
 
             </div>
@@ -263,10 +269,10 @@
             
             <div class="text-center max-w-3xl mx-auto mb-16">
                 <h2 class="font-display text-3xl sm:text-5xl font-bold text-white mb-4">
-                    Precision on Steroids.
+                    Results that match the moment
                 </h2>
                 <p class="text-gray-400 text-lg">
-                    Traditional advertising relies on coarse guesswork. AI search monetization understands intent context in real time.
+                    Traditional ad targeting leans on broad audience assumptions and static keywords. An AI assistant already knows what the user just asked, so it can send a short, specific query instead.
                 </p>
             </div>
 
@@ -289,27 +295,27 @@
                 <div id="panel-problem" class="grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
                     <div class="space-y-4">
                         <span class="inline-block px-3 py-1 rounded bg-botiny-red/20 text-botiny-red text-xs font-bold uppercase tracking-wide">The Legacy Flaw</span>
-                        <h3 class="font-display text-2xl font-bold text-white">The "Scatter Gun" Approach</h3>
+                        <h3 class="font-display text-2xl font-bold text-white">Broad keyword targeting</h3>
                         <p class="text-gray-300 text-sm leading-relaxed">
-                            Advertisers spam search queries based on broad demographic assumptions and static keywords. The user receives irrelevant ads, clicks are fake or accidental, and billions are lost to fraud.
+                            Advertisers bid on broad demographic assumptions and static keywords. Users often see ads that do not fit what they asked, and some clicks are accidental or automated.
                         </p>
                         <ul class="space-y-2 text-sm text-gray-400">
                             <li class="flex items-center space-x-2">
                                 <i class="fa-solid fa-xmark text-botiny-red"></i>
-                                <span>No real understanding of user context</span>
+                                <span>Little understanding of what the user just asked</span>
                             </li>
                             <li class="flex items-center space-x-2">
                                 <i class="fa-solid fa-xmark text-botiny-red"></i>
-                                <span>High fraud risk and zero verifiability</span>
+                                <span>Hard for advertisers to check their own click data</span>
                             </li>
                             <li class="flex items-center space-x-2">
                                 <i class="fa-solid fa-xmark text-botiny-red"></i>
-                                <span>Annoying ads that disrupt user experience</span>
+                                <span>Ads that can disrupt the experience</span>
                             </li>
                         </ul>
                     </div>
                     <div class="bg-botiny-ink/80 rounded-2xl p-6 border border-botiny-red/30 relative">
-                        <div class="text-xs font-mono text-gray-500 mb-2">// Legacy Search Query Simulation</div>
+                        <div class="text-xs font-mono text-gray-500 mb-2">// Illustrative example: legacy search</div>
                         <div class="bg-white/5 p-3 rounded-lg text-xs font-mono text-gray-300 mb-3">
                             User searches: "flights to Hawaii"
                         </div>
@@ -317,7 +323,7 @@
                             <div class="font-bold text-botiny-red">SPONSORED AD (IRRELEVANT)</div>
                             <div class="text-white font-medium">Buy Cheap Credit Cards Now!</div>
                             <p class="text-gray-400">High interest rates, instant approval online.</p>
-                            <span class="text-[10px] text-red-400 italic">User immediately bounces • $4.50 wasted on bad click</span>
+                            <span class="text-[10px] text-red-400 italic">User bounces • illustrative cost of a wasted click</span>
                         </div>
                     </div>
                 </div>
@@ -325,31 +331,34 @@
                 <!-- Content Panel: Opportunity (Default Hidden) -->
                 <div id="panel-opportunity" class="hidden grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
                     <div class="space-y-4">
-                        <span class="inline-block px-3 py-1 rounded bg-botiny-green/20 text-botiny-green text-xs font-bold uppercase tracking-wide">The Botiny Precision</span>
-                        <h3 class="font-display text-2xl font-bold text-white">The "Rail Gun" Match</h3>
+                        <span class="inline-block px-3 py-1 rounded bg-botiny-green/20 text-botiny-green text-xs font-bold uppercase tracking-wide">The Botiny approach</span>
+                        <h3 class="font-display text-2xl font-bold text-white">How a match happens</h3>
                         <p class="text-gray-300 text-sm leading-relaxed">
-                            AI knows who, where, when, how and why. It connects natural conversation to exact conversion moments with built-in user incentives.
+                            The AI provider reads the conversation on its own side and sends Botiny only a short, generic query. Botiny ranks listings for that query and returns them with click links. Advertisers can attach an optional incentive to a click.
                         </p>
                         <div class="p-4 rounded-xl bg-botiny-green/10 border border-botiny-green/30">
-                            <div class="text-xs text-botiny-green font-bold uppercase mb-1">Real Opportunity Example</div>
+                            <div class="text-xs text-botiny-green font-bold uppercase mb-1">Illustrative example</div>
                             <p class="text-sm italic text-gray-200">
-                                "A Hawaii trip mentioned two weeks ago becomes this week's birthday deal."
+                                "A conversation about a birthday trip to Maui becomes a short query such as <span class="font-mono not-italic">maui resort birthday trip</span>. Only that query goes to Botiny."
                             </p>
                         </div>
                     </div>
                     <div class="bg-botiny-ink/80 rounded-2xl p-6 border border-botiny-green/30 relative">
-                        <div class="text-xs font-mono text-gray-500 mb-2">// Botiny Intent Match</div>
+                        <div class="text-xs font-mono text-gray-500 mb-2">// Illustrative example: Botiny match</div>
+                        <div class="bg-white/5 p-3 rounded-lg text-xs font-mono text-gray-300 mb-2">
+                            In the AI app (stays there): "Planning a birthday trip to Maui next month"
+                        </div>
                         <div class="bg-white/5 p-3 rounded-lg text-xs font-mono text-gray-300 mb-3">
-                            AI Context: "Planning 30th birthday in Maui next month"
+                            Sent to Botiny: query = "maui resort birthday trip"
                         </div>
                         <div class="bg-botiny-green/10 border border-botiny-green/40 p-4 rounded-xl text-xs space-y-2">
                             <div class="flex justify-between items-center">
-                                <span class="font-bold text-botiny-green">PERFECT TIMING OFFER</span>
-                                <span class="px-2 py-0.5 rounded bg-botiny-green text-black font-bold text-[10px]">100% Verified</span>
+                                <span class="font-bold text-botiny-green">SPONSORED RESULT</span>
+                                <span class="px-2 py-0.5 rounded bg-botiny-green text-black font-bold text-[10px]">Replayable · settled on Base</span>
                             </div>
-                            <div class="text-white font-medium">20% Off Luxury Maui Resort Package + Birthday Perks</div>
-                            <p class="text-gray-300">Exclusive AI reward delivered for your upcoming birthday flight dates.</p>
-                            <span class="text-[10px] text-botiny-green italic">Instant purchase • Advertiser pays for outcome</span>
+                            <div class="text-white font-medium">Maui Resort Package (example listing)</div>
+                            <p class="text-gray-300">Ranked for the query above. The advertiser pays per sponsored impression and can add a click incentive.</p>
+                            <span class="text-[10px] text-botiny-green italic">Example only • no personal details are passed to the advertiser</span>
                         </div>
                     </div>
                 </div>
@@ -364,12 +373,12 @@
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             
             <div class="text-center max-w-3xl mx-auto mb-16">
-                <span class="text-botiny-blue font-semibold text-sm uppercase tracking-wider">Seamless Protocol</span>
+                <span class="text-botiny-blue font-semibold text-sm uppercase tracking-wider">The flow</span>
                 <h2 class="font-display text-3xl sm:text-5xl font-bold text-white mt-2 mb-4">
                     How It Flows
                 </h2>
                 <p class="text-gray-400">
-                    A frictionless 7-step loop connecting advertisers, AI providers, and buyers with cryptographic proof.
+                    A 7-step loop connecting advertisers, AI providers and users. Each paid search settles on-chain and can be replayed.
                 </p>
             </div>
 
@@ -395,7 +404,7 @@
                             2
                         </div>
                         <h4 class="font-display font-bold text-white text-base mb-1">We Curate</h4>
-                        <p class="text-gray-400 text-xs">Botiny structures, verifies, and indexes campaign parameters.</p>
+                        <p class="text-gray-400 text-xs">Botiny checks and indexes listings and campaign settings.</p>
                     </div>
 
                     <!-- Step 3 -->
@@ -413,7 +422,7 @@
                             4
                         </div>
                         <h4 class="font-display font-bold text-white text-base mb-1">We Deliver</h4>
-                        <p class="text-gray-400 text-xs">Botiny delivers tailor-matched offers instantaneously.</p>
+                        <p class="text-gray-400 text-xs">Botiny ranks listings for the query and returns them with click links.</p>
                     </div>
 
                     <!-- Step 5 -->
@@ -431,7 +440,7 @@
                             6
                         </div>
                         <h4 class="font-display font-bold text-white text-base mb-1">User Buys</h4>
-                        <p class="text-gray-400 text-xs">User completes the high-relevance purchase or action.</p>
+                        <p class="text-gray-400 text-xs">User clicks through and may buy or act.</p>
                     </div>
 
                     <!-- Step 7 -->
@@ -440,7 +449,7 @@
                             7
                         </div>
                         <h4 class="font-display font-bold text-white text-base mb-1">Advertiser Pays</h4>
-                        <p class="text-gray-400 text-xs">Automated payout split occurs with total transparency.</p>
+                        <p class="text-gray-400 text-xs">Paid per sponsored impression, plus any click incentive the advertiser set.</p>
                     </div>
 
                 </div>
@@ -457,12 +466,12 @@
                 
                 <!-- Left Column: The 90 / 85 / 70 Explanation -->
                 <div class="lg:col-span-6 space-y-6">
-                    <span class="text-botiny-green font-semibold text-sm uppercase tracking-wider">Unmatched Economics</span>
+                    <span class="text-botiny-green font-semibold text-sm uppercase tracking-wider">Proposed economics</span>
                     <h2 class="font-display text-3xl sm:text-5xl font-bold text-white">
-                        The 90 · 85 · 70 Rule.
+                        The 90 · 85 · 70 split
                     </h2>
                     <p class="text-gray-300 text-lg leading-relaxed">
-                        We prioritize AI builders and high-converting campaigns. Botiny shifts power back to the creators delivering actual search value.
+                        Proposed terms for the commercial launch. The testnet does not apply this split: advertisers set click incentives directly, and the figures below are targets, not live payouts.
                     </p>
 
                     <div class="space-y-4 pt-2">
@@ -498,49 +507,69 @@
                 <!-- Right Column: Interactive Revenue Simulator -->
                 <div class="lg:col-span-6">
                     <div class="glass-card rounded-3xl p-6 sm:p-8 border border-white/10 brand-border-glow bg-botiny-ink/90">
-                        <div class="flex justify-between items-center mb-6">
+                        <div class="flex justify-between items-center mb-2">
                             <h3 class="font-display text-xl font-bold text-white flex items-center space-x-2">
                                 <i class="fa-solid fa-calculator text-botiny-green"></i>
                                 <span>AI Provider Revenue Simulator</span>
                             </h3>
-                            <span class="px-2.5 py-1 rounded-full bg-botiny-green/20 text-botiny-green text-xs font-semibold">Live Estimator</span>
+                            <span class="px-2.5 py-1 rounded-full bg-botiny-yellow/20 text-botiny-yellow text-xs font-semibold">Illustrative</span>
                         </div>
+                        <p class="text-xs text-gray-400 mb-6">Illustrative estimate, not a projection. Change the assumptions to see how the result moves.</p>
 
-                        <!-- Slider 1: Monthly AI Search Volume -->
+                        <!-- Queries per month -->
                         <div class="space-y-2 mb-6">
                             <div class="flex justify-between text-sm">
-                                <span class="text-gray-400">Monthly AI Queries Served</span>
+                                <label for="queries-slider" class="text-gray-400">Monthly AI queries</label>
                                 <span id="queries-val" class="font-bold text-white">500,000</span>
                             </div>
                             <input type="range" id="queries-slider" min="50000" max="10000000" step="50000" value="500000" oninput="calculateEarnings()" class="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer">
                         </div>
 
-                        <!-- Slider 2: Intent Match Rate -->
-                        <div class="space-y-2 mb-8">
+                        <!-- Share of queries that end in a paid click (assumption) -->
+                        <div class="space-y-2 mb-6">
                             <div class="flex justify-between text-sm">
-                                <span class="text-gray-400">High-Intent Monetizable Matches</span>
+                                <label for="intent-slider" class="text-gray-400">Queries matched to a paid click <span class="text-gray-500">(assumption)</span></label>
                                 <span id="intent-val" class="font-bold text-white">8%</span>
                             </div>
                             <input type="range" id="intent-slider" min="1" max="20" step="0.5" value="8" oninput="calculateEarnings()" class="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer">
                         </div>
 
-                        <!-- Calculated Result Cards -->
-                        <div class="grid grid-cols-2 gap-4 pt-4 border-t border-white/10">
-                            <div class="bg-white/5 p-4 rounded-xl">
-                                <span class="text-xs text-gray-400 block mb-1">Estimated Monthly Payout</span>
-                                <span id="est-monthly" class="font-display text-2xl sm:text-3xl font-bold text-botiny-green">$14,400</span>
-                                <span class="text-[10px] text-gray-500 block mt-1">Based on 90% click split</span>
+                        <!-- Average value per click + provider share (assumptions) -->
+                        <div class="grid grid-cols-2 gap-4 mb-6">
+                            <div>
+                                <label for="cpc-input" class="block text-sm text-gray-400 mb-1">Average value per click <span class="text-gray-500">(assumption)</span></label>
+                                <div class="flex items-center rounded-xl bg-white/5 border border-white/10 focus-within:border-botiny-blue">
+                                    <span class="pl-3 text-gray-400 text-sm">$</span>
+                                    <input type="number" id="cpc-input" min="0.01" max="50" step="0.05" value="0.40" inputmode="decimal" oninput="calculateEarnings()" class="w-full px-2 py-2.5 bg-transparent text-white text-sm focus:outline-none">
+                                </div>
                             </div>
-                            <div class="bg-white/5 p-4 rounded-xl">
-                                <span class="text-xs text-gray-400 block mb-1">Estimated Annual Revenue</span>
-                                <span id="est-annual" class="font-display text-2xl sm:text-3xl font-bold text-white">$172,800</span>
-                                <span class="text-[10px] text-gray-500 block mt-1">+ Conversion sales share</span>
+                            <div>
+                                <label for="share-input" class="block text-sm text-gray-400 mb-1">Share to the AI provider <span class="text-gray-500">(assumption)</span></label>
+                                <div class="flex items-center rounded-xl bg-white/5 border border-white/10 focus-within:border-botiny-blue">
+                                    <input type="number" id="share-input" min="1" max="100" step="1" value="90" inputmode="decimal" oninput="calculateEarnings()" class="w-full px-3 py-2.5 bg-transparent text-white text-sm focus:outline-none">
+                                    <span class="pr-3 text-gray-400 text-sm">%</span>
+                                </div>
                             </div>
                         </div>
 
+                        <!-- Calculated Result Cards -->
+                        <div class="grid grid-cols-2 gap-4 pt-4 border-t border-white/10">
+                            <div class="bg-white/5 p-4 rounded-xl">
+                                <span class="text-xs text-gray-400 block mb-1">Illustrative monthly estimate</span>
+                                <span id="est-monthly" class="font-display text-2xl sm:text-3xl font-bold text-botiny-green">$14,400</span>
+                            </div>
+                            <div class="bg-white/5 p-4 rounded-xl">
+                                <span class="text-xs text-gray-400 block mb-1">Illustrative annual estimate</span>
+                                <span id="est-annual" class="font-display text-2xl sm:text-3xl font-bold text-white">$172,800</span>
+                                <span class="text-[10px] text-gray-500 block mt-1">12 × the monthly figure</span>
+                            </div>
+                        </div>
+                        <p id="calc-formula" class="mt-4 text-[11px] leading-snug text-gray-400 font-mono">500,000 queries × 8% matched × $0.40 avg click value × 90% to the AI provider = $14,400 per month</p>
+                        <p class="mt-2 text-[10px] leading-snug text-gray-500">Illustrative estimate, not a projection. It assumes every matched query produces one paid click. Real volumes, click values and terms will differ, and the testnet pays nothing.</p>
+
                         <div class="mt-6">
                             <a href="#waitlist" class="block w-full text-center py-3 rounded-xl bg-botiny-green hover:bg-emerald-600 font-bold text-black transition-colors">
-                                Monetize Your AI App Now
+                                Join the waitlist
                             </a>
                         </div>
                     </div>
@@ -556,12 +585,12 @@
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             
             <div class="text-center max-w-3xl mx-auto mb-16">
-                <span class="text-botiny-red font-semibold text-sm uppercase tracking-wider">Unrivaled Advantage</span>
+                <span class="text-botiny-red font-semibold text-sm uppercase tracking-wider">Why Botiny</span>
                 <h2 class="font-display text-3xl sm:text-5xl font-bold text-white mt-2 mb-4">
-                    Why We Win
+                    Why Botiny
                 </h2>
                 <p class="text-gray-400">
-                    We bring order to AI search monetisation, and no one else does that.
+                    A paid, auditable way for AI apps to ask for matches, and for advertisers to be found.
                 </p>
             </div>
 
@@ -572,11 +601,11 @@
                     <div class="w-12 h-12 rounded-2xl bg-botiny-blue/20 flex items-center justify-center text-botiny-blue text-xl mb-6 group-hover:scale-110 transition-transform">
                         <i class="fa-solid fa-shield-check"></i>
                     </div>
-                    <h3 class="font-display text-xl font-bold text-white mb-3">Proof, Not Trust</h3>
+                    <h3 class="font-display text-xl font-bold text-white mb-3">Checkable records</h3>
                     <p class="text-gray-400 text-sm leading-relaxed mb-4">
-                        Every result can be replayed, and advertisers can check clicks for themselves. Complete cryptographic transparency eliminates ad fraud.
+                        Every result can be replayed from its logged record and hash, every paid query is a settled transaction on Base, and advertisers can audit each click themselves. Botiny does not verify human intent: it reduces click fraud, it does not eliminate it.
                     </p>
-                    <span class="text-xs text-botiny-blue font-semibold">100% Verifiable Audits &rarr;</span>
+                    <a href="https://preview.botiny.blackboxmerkle.xyz/docs/verifiable.html" data-botiny-path="/docs/verifiable.html" target="_blank" rel="noopener noreferrer" class="text-xs text-botiny-blue font-semibold hover:underline">What&rsquo;s verifiable, and what isn&rsquo;t &rarr;</a>
                 </div>
 
                 <!-- Pillar 2 -->
@@ -584,9 +613,9 @@
                     <div class="w-12 h-12 rounded-2xl bg-botiny-green/20 flex items-center justify-center text-botiny-green text-xl mb-6 group-hover:scale-110 transition-transform">
                         <i class="fa-solid fa-layer-group"></i>
                     </div>
-                    <h3 class="font-display text-xl font-bold text-white mb-3">Unmatched Order</h3>
+                    <h3 class="font-display text-xl font-bold text-white mb-3">Built for AI queries</h3>
                     <p class="text-gray-400 text-sm leading-relaxed mb-4">
-                        While traditional ad networks scramble to adapt to chat interfaces, Botiny was engineered natively for modern LLM intent streams.
+                        Botiny is built for queries from AI assistants: short and specific, paid per query over x402, with ranked results and click links returned together.
                     </p>
                     <span class="text-xs text-botiny-green font-semibold">Built for AI Search &rarr;</span>
                 </div>
@@ -598,13 +627,41 @@
                     </div>
                     <h3 class="font-display text-xl font-bold text-white mb-3">Ground-Up Growth</h3>
                     <p class="text-gray-400 text-sm leading-relaxed mb-4">
-                        Driven directly by AI builders, a self-serve waitlist, and the developer community. Bottom-up adoption with immediate yield.
+                        Driven directly by AI builders, a self-serve waitlist and the developer community.
                     </p>
                     <span class="text-xs text-botiny-yellow font-semibold">Community Powered &rarr;</span>
                 </div>
 
             </div>
 
+        </div>
+    </section>
+
+    <!-- What's shared (privacy summary; full detail in the docs) -->
+    <section id="privacy" class="py-20 border-t border-white/5">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="text-center max-w-3xl mx-auto mb-12">
+                <span class="text-botiny-blue font-semibold text-sm uppercase tracking-wider">Privacy</span>
+                <h2 class="font-display text-3xl sm:text-4xl font-bold text-white mt-2 mb-3">What&rsquo;s shared</h2>
+                <p class="text-gray-400 text-sm">Based on what the testnet code does today. The AI provider decides what query it sends; the demo chat sends a short query and a category, not the chat.</p>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div class="glass-card p-6 rounded-2xl">
+                    <h3 class="font-display text-lg font-bold text-white mb-2">AI provider &rarr; Botiny</h3>
+                    <p class="text-sm text-gray-400 leading-relaxed">A short search query (up to 300 characters in the demo), the number of results wanted, and the payment from the provider&rsquo;s wallet. No user name, email or chat history is part of the request. The demo&rsquo;s chat messages go only to the AI model that writes the reply (Google&rsquo;s Gemini API), not to Botiny.</p>
+                </div>
+                <div class="glass-card p-6 rounded-2xl">
+                    <h3 class="font-display text-lg font-bold text-white mb-2">What Botiny stores</h3>
+                    <p class="text-sm text-gray-400 leading-relaxed">Each paid query with its results hash and payer wallet, and ranked impressions. Clicks on a tracked link record the visitor&rsquo;s IP address and browser string, plus a daily-rotating hash used to spot fraud. The demo keeps salted hashes of visitor and IP, and the browser string, for rate limits. Waitlist emails go to Web3Forms.</p>
+                </div>
+                <div class="glass-card p-6 rounded-2xl">
+                    <h3 class="font-display text-lg font-bold text-white mb-2">What advertisers see</h3>
+                    <p class="text-sm text-gray-400 leading-relaxed">Aggregate impressions, clicks, spend and rank for their own listings. Not the queries, wallets or visitors behind them. After a click, their own site sees the visitor like any website does, plus a random click ID (<span class="font-mono">botiny_click</span>) in the URL.</p>
+                </div>
+            </div>
+            <p class="text-center text-sm text-gray-400 mt-8">
+                Full detail, including how long click IP addresses are kept: <a href="https://preview.botiny.blackboxmerkle.xyz/docs/privacy.html" data-botiny-path="/docs/privacy.html" target="_blank" rel="noopener noreferrer" class="text-white font-medium underline decoration-botiny-blue/60 decoration-2 hover:decoration-botiny-blue">What&rsquo;s shared, stored and visible &rarr;</a>
+            </p>
         </div>
     </section>
 
@@ -623,6 +680,9 @@
                         Be among the first AI builders or advertisers to access the intent-monetization network.
                         The testnet is already up:
                         <a href="https://preview.botiny.blackboxmerkle.xyz/" data-botiny-path="/" target="_blank" rel="noopener noreferrer" class="text-white font-medium underline decoration-botiny-blue/60 decoration-2 hover:decoration-botiny-blue">open the portal</a>.
+                    </p>
+                </div>
+
                 <form id="main-waitlist-form" action="https://api.web3forms.com/submit" method="POST" onsubmit="handleWaitlistSubmit(event, 'main')" class="space-y-6">
                     <input type="hidden" name="access_key" value="df2c4a55-ce12-496b-adb6-ccc3bf0b77e1">
                     <input type="hidden" name="subject" value="New Botiny Ecosystem Waitlist Submission">
@@ -670,20 +730,21 @@
                         </div>
                     </div>
 
+                    <p id="main-waitlist-error" role="alert" class="hidden text-sm text-botiny-red text-center"></p>
                     <!-- Submit Button -->
                     <button type="submit" id="main-submit-btn" class="w-full py-4 rounded-xl bg-gradient-to-r from-botiny-blue via-botiny-green to-botiny-yellow text-black font-bold text-base hover:opacity-95 transition-opacity shadow-lg">
-                        Reserve Your Waitlist Position
+                        Join the waitlist
                     </button>
                 </form>
 
                 <!-- Success Confirmation Card (Hidden by default) -->
-                <div id="main-waitlist-success" class="hidden text-center py-8 space-y-4">
+                <div id="main-waitlist-success" role="status" aria-live="polite" class="hidden text-center py-8 space-y-4">
                     <div class="w-16 h-16 rounded-full bg-botiny-green/20 text-botiny-green text-2xl flex items-center justify-center mx-auto">
                         <i class="fa-solid fa-check"></i>
                     </div>
-                    <h3 class="font-display text-2xl font-bold text-white">Welcome to Botiny!</h3>
+                    <h3 class="font-display text-2xl font-bold text-white">Thanks, we have your details</h3>
                     <p class="text-gray-300 text-sm max-w-md mx-auto">
-                        You're officially confirmed. Your assigned access position is <span class="text-botiny-green font-bold">#<span class="waitlist-pos">4,892</span></span>.
+                        We will email you when access opens.
                     </p>
                     <div class="pt-2">
                         <button onclick="resetWaitlistForm()" class="px-5 py-2 text-xs text-gray-400 hover:text-white underline">Submit another email</button>
@@ -726,11 +787,13 @@
                     <a href="https://preview.botiny.blackboxmerkle.xyz/v1/recommend" data-botiny-path="/v1/recommend" target="_blank" rel="noopener noreferrer" class="hover:text-white transition-colors" title="x402 search endpoint (POST)">x402 search</a>
                 
                     <a href="https://preview.botiny.blackboxmerkle.xyz/docs/" data-botiny-path="/docs/" target="_blank" rel="noopener noreferrer" class="hover:text-white transition-colors">Docs</a>
+                    <a href="https://preview.botiny.blackboxmerkle.xyz/docs/verifiable.html" data-botiny-path="/docs/verifiable.html" target="_blank" rel="noopener noreferrer" class="hover:text-white transition-colors">What&rsquo;s verifiable</a>
+                    <a href="https://preview.botiny.blackboxmerkle.xyz/docs/privacy.html" data-botiny-path="/docs/privacy.html" target="_blank" rel="noopener noreferrer" class="hover:text-white transition-colors">Privacy</a>
                 </nav>
 
                 <!-- Footer Text -->
                 <p class="text-xs text-gray-500">
-                    &copy; 2026 Botiny Technologies Inc. All rights reserved. Order to AI search monetisation.
+                    &copy; 2026 Black Box Merkle Ltd (Scotland). Botiny is a product of Black Box Merkle Ltd.
                 </p>
 
                 <!-- Social Links -->
@@ -787,62 +850,49 @@
             }
         }
 
-        // Revenue Calculator Logic
+        // Revenue calculator: every assumption is an input and the formula is printed under the result.
         function calculateEarnings() {
-            const queries = parseFloat(document.getElementById('queries-slider').value);
-            const intentRate = parseFloat(document.getElementById('intent-slider').value) / 100;
+            const num = (id, lo, hi, dflt) => { const v = parseFloat(document.getElementById(id).value); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : dflt; };
+            const queries = num('queries-slider', 0, 1e9, 500000);
+            const matchPct = num('intent-slider', 0, 100, 8);
+            const cpc = num('cpc-input', 0, 1000, 0.40);
+            const sharePct = num('share-input', 0, 100, 90);
 
-            document.getElementById('queries-val').innerText = queries.toLocaleString();
-            document.getElementById('intent-val').innerText = (intentRate * 100).toFixed(1) + '%';
-
-            // Average CPC estimated at $0.40, with 90% payout to AI provider
-            const matchedQueries = queries * intentRate;
-            const monthlyPayout = matchedQueries * 0.40 * 0.90;
+            const monthlyPayout = queries * (matchPct / 100) * cpc * (sharePct / 100);
             const annualPayout = monthlyPayout * 12;
+            const usd = (n) => '$' + Math.round(n).toLocaleString('en-US');
 
-            document.getElementById('est-monthly').innerText = '$' + Math.round(monthlyPayout).toLocaleString();
-            document.getElementById('est-annual').innerText = '$' + Math.round(annualPayout).toLocaleString();
+            document.getElementById('queries-val').innerText = queries.toLocaleString('en-US');
+            document.getElementById('intent-val').innerText = matchPct.toFixed(1).replace(/\.0$/, '') + '%';
+            document.getElementById('est-monthly').innerText = usd(monthlyPayout);
+            document.getElementById('est-annual').innerText = usd(annualPayout);
+            document.getElementById('calc-formula').innerText =
+                queries.toLocaleString('en-US') + ' queries \u00d7 ' + matchPct.toFixed(1).replace(/\.0$/, '') + '% matched \u00d7 $' + cpc.toFixed(2) +
+                ' avg click value \u00d7 ' + sharePct.toFixed(0) + '% to the AI provider = ' + usd(monthlyPayout) + ' per month';
         }
 
-        // Web3Forms Form Submission Handling with Robust Position Management
-        let storedPosition = localStorage.getItem('botiny_waitlist_pos');
-        let currentWaitlistNum = storedPosition ? parseInt(storedPosition) : 4892;
-
-        // Initialize position on load across all matching spans
-        function updateWaitlistDisplay(num) {
-            document.querySelectorAll('.waitlist-pos').forEach(el => {
-                el.innerText = num.toLocaleString();
-            });
-        }
-        updateWaitlistDisplay(currentWaitlistNum);
-
+        // Waitlist: posts to Web3Forms and only shows success when Web3Forms confirms it. No position or counter is shown or stored.
         async function handleWaitlistSubmit(event, formType) {
             event.preventDefault();
             const form = event.target;
-            const formData = new FormData(form);
-
-            // Increment and persist position uniquely for this user
-            currentWaitlistNum += 1;
-            localStorage.setItem('botiny_waitlist_pos', currentWaitlistNum);
-            updateWaitlistDisplay(currentWaitlistNum);
-
-            // Submit asynchronously to Web3Forms
+            const btn = form.querySelector('button[type="submit"]');
+            const errEl = document.getElementById(formType + '-waitlist-error');
+            errEl.classList.add('hidden');
+            if (btn) { btn.disabled = true; btn.classList.add('opacity-60'); }
             try {
-                fetch('https://api.web3forms.com/submit', {
-                    method: 'POST',
-                    body: formData
-                });
+                const res = await fetch('https://api.web3forms.com/submit', { method: 'POST', body: new FormData(form), headers: { 'Accept': 'application/json' } });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || data.success === false) throw new Error(data.message || ('HTTP ' + res.status));
             } catch (err) {
-                console.warn('Form submission dispatch:', err);
+                console.warn('Waitlist submission failed:', err);
+                errEl.textContent = 'Sorry, that did not go through. Please try again in a moment.';
+                errEl.classList.remove('hidden');
+                if (btn) { btn.disabled = false; btn.classList.remove('opacity-60'); }
+                return;
             }
-
-            if (formType === 'hero') {
-                document.getElementById('hero-waitlist-form').classList.add('hidden');
-                document.getElementById('hero-waitlist-success').classList.remove('hidden');
-            } else {
-                document.getElementById('main-waitlist-form').classList.add('hidden');
-                document.getElementById('main-waitlist-success').classList.remove('hidden');
-            }
+            if (btn) { btn.disabled = false; btn.classList.remove('opacity-60'); }
+            document.getElementById(formType + '-waitlist-form').classList.add('hidden');
+            document.getElementById(formType + '-waitlist-success').classList.remove('hidden');
         }
 
         function resetWaitlistForm() {
