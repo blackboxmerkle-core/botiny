@@ -4,7 +4,8 @@
 // nothing here writes rank/hash inputs except via the existing setBid/setIncentive/insertListing paths.
 import express from "express";
 import { randomBytes, randomUUID, createHash } from "node:crypto";
-import { getAddress, isAddress, verifyMessage } from "viem";
+import { getAddress, isAddress } from "viem";
+import { verifyWalletSignature } from "./sigverify";
 import { parseSiweMessage, validateSiweMessage } from "viem/siwe";
 import { pool } from "./db";
 import { sha256 } from "./canonical";
@@ -65,7 +66,7 @@ async function newNonce() {
 /** Verify an EIP-4361 message + EOA signature; consumes the nonce exactly once. Returns lowercase address + parsed fields. */
 export async function verifySiwe(req: express.Request, message: unknown, signature: unknown, usedBy: string) {
   if (typeof message !== "string" || message.length > 4000) throw err(400, "message (EIP-4361 string) required", "bad_message");
-  if (typeof signature !== "string" || !/^0x[0-9a-fA-F]{130,}$/.test(signature)) throw err(400, "signature (0x hex) required", "bad_signature");
+  if (typeof signature !== "string" || !/^0x[0-9a-fA-F]{130,16384}$/.test(signature)) throw err(400, "signature (0x hex) required", "bad_signature");
   let m: ReturnType<typeof parseSiweMessage>;
   try { m = parseSiweMessage(message); } catch { throw err(400, "unparseable SIWE message", "bad_message"); }
   if (!m.address || !m.domain || !m.nonce || !m.uri || m.version !== "1" || !m.chainId || !m.issuedAt) throw err(400, "SIWE message missing required fields", "bad_message");
@@ -76,7 +77,7 @@ export async function verifySiwe(req: express.Request, message: unknown, signatu
   if (+m.issuedAt > Date.now() + 5 * 60_000) throw err(401, "issued-at is in the future", "bad_message");
   if (!validateSiweMessage({ message: m, time: new Date() })) throw err(401, "message expired or not yet valid", "message_expired");
   let ok = false;
-  try { ok = await verifyMessage({ address: m.address, message, signature: signature as `0x${string}` }); } catch { ok = false; }
+  ok = await verifyWalletSignature({ address: m.address, message, signature, chainId: m.chainId });   // EOA first, then ERC-1271/6492 smart wallets (testnet RPC)
   if (!ok) throw err(401, "signature does not match address", "bad_signature");
   const n = await q("UPDATE siwe_nonces SET used_at=now(), used_by=$2 WHERE nonce=$1 AND used_at IS NULL AND expires_at > now() RETURNING nonce", [m.nonce, usedBy]);
   if (!n.length) throw err(401, "nonce unknown, expired or already used", "nonce_expired");
@@ -382,7 +383,7 @@ export function portalRouter() {
     if (!s.claim_wallet || !s.claim) throw err(409, "suggestion has no claim_wallet", "no_claim_wallet");
     if (sess.address !== s.claim_wallet) throw err(403, "sign in with the claim_wallet to claim", "wrong_wallet");
     const method = String(req.body?.method ?? ""); if (!["dns_txt", "well_known", "repo_file"].includes(method)) throw err(400, "method must be dns_txt|well_known|repo_file", "validation", "method");
-    let sigOk = false; try { sigOk = await verifyMessage({ address: s.claim_wallet, message: claimChallenge(s), signature: req.body?.signature }); } catch {}
+    const sigOk = await verifyWalletSignature({ address: s.claim_wallet, message: claimChallenge(s), signature: String(req.body?.signature ?? "") });
     if (!sigOk) throw err(401, "signature over the claim challenge does not match claim_wallet", "bad_signature");
     const host = new URL(s.url).hostname;
     const chk = await claimChecker(method, s, host).catch((e: any) => {   // user-facing: only our own diagnostic text, never raw socket/TLS/parser errors

@@ -8,6 +8,7 @@ delete process.env.PUBLIC_BASE_URL;
 import { createApp } from "../src/app";
 import { pool } from "../src/db";
 import { resetTestDb } from "../src/seed";
+import { _setContractSigVerifier } from "../src/sigverify";
 import { _resetRateLimits, _setClaimChecker, claimChallenge, validateSuggestionUrl } from "../src/portal";
 import { createSiweMessage } from "viem/siwe";
 import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
@@ -34,6 +35,22 @@ async function siwe(acct: any, o: { roles?: string[]; chainId?: number; domain?:
 const signIn = async (acct: any, roles?: string[], extra: any = {}) => post("/v1/auth/siwe/verify", { ...(await siwe(acct, { roles })), ...extra });
 const rec = (payer: string, agent: string | null) => fetch(base + "/v1/recommend", { method: "POST", headers: { "content-type": "application/json", "X-TOS-ACCEPT": TOSH,
   "X-PAYMENT": `mock:pp${Date.now()}${n++}:${payer}`, ...(agent ? { "X-Agent-Id": agent } : {}) }, body: JSON.stringify({ query: "vector database MCP server", k: 5 }) }).then(J);
+
+test("SIWE: smart-contract wallet (ERC-1271/6492) signs in once the on-chain check says yes; wrong blob or wrong address is refused", async () => {
+  const sw = privateKeyToAccount(generatePrivateKey());     // stands in for a contract wallet: nothing here ever EOA-signs for it
+  const good = "0x" + "22".repeat(120);
+  try {
+    const s = await siwe(sw);
+    _setContractSigVerifier(async a => a.address.toLowerCase() === sw.address.toLowerCase() && a.signature === good && a.message === s.message && a.chainId === 84532);
+    assert.equal((await post("/v1/auth/siwe/verify", { message: s.message, signature: "0x" + "33".repeat(120) })).error, "bad_signature");
+    const ok = await post("/v1/auth/siwe/verify", { message: s.message, signature: good });
+    assert.equal(ok.status, 200); assert.equal(ok.address, sw.address.toLowerCase()); assert.match(ok.session_token, /^bts_/);
+    const s2 = await siwe(owner); assert.equal((await post("/v1/auth/siwe/verify", { message: s2.message, signature: good })).error, "bad_signature", "another address cannot reuse the blob");
+    assert.equal((await post("/v1/auth/siwe/verify", { message: s.message, signature: good })).error, "nonce_expired", "nonce still single-use");
+    _setContractSigVerifier(async () => { throw new Error("rpc down"); });
+    const s3 = await siwe(sw); assert.equal((await post("/v1/auth/siwe/verify", { message: s3.message, signature: good })).error, "bad_signature", "RPC failure is a clean refusal");
+  } finally { _setContractSigVerifier(null); }
+});
 
 test("SIWE: nonce, verify, session, logout; nonce single-use; domain/chain/signature checks", async () => {
   const nn = await get("/v1/auth/siwe/nonce");
