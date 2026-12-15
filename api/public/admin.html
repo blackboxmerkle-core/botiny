@@ -1,0 +1,87 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Admin · Botiny (testnet)</title>
+<style>
+:root{--ink:#111827;--mute:#6B7280;--line:#E4E7EC;--bg:#F6F7F9;--blue:#2F6BFF;--green:#12B76A;--amber:#B54708;--red:#D92D20}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 Inter,system-ui,-apple-system,Segoe UI,sans-serif;color:var(--ink);background:var(--bg)}
+header{display:flex;align-items:center;gap:12px;padding:14px 24px;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2}
+header h1{font-size:18px;margin:0}header nav{margin-left:auto;display:flex;gap:16px}header a{color:var(--blue);text-decoration:none;font-weight:600}
+.tn{background:#FEF0C7;color:var(--amber);border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;letter-spacing:.02em}
+main{max-width:1200px;margin:0 auto;padding:20px 24px 48px}h2{font-size:16px;margin:28px 0 10px}h3{font-size:13px;margin:0 0 8px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
+.g{display:grid;gap:12px}.g4{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}.g2{grid-template-columns:repeat(auto-fit,minmax(360px,1fr))}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px}.k .l{color:var(--mute);font-size:12px}.k .v{font-size:24px;font-weight:700;margin:2px 0}.k .d{color:var(--mute);font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;color:var(--mute);font-weight:600;border-bottom:1px solid var(--line);padding:6px 6px}td{border-bottom:1px solid #F0F2F5;padding:6px 6px;vertical-align:top}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}.m{font-family:JetBrains Mono,ui-monospace,monospace;font-size:12px}
+.pill{display:inline-block;border-radius:999px;padding:1px 8px;font-size:12px;font-weight:600}.adv{background:#EEF4FF;color:#3538CD}.pub{background:#ECFDF3;color:#027A48}.grey{background:#F2F4F7;color:#475467}
+.note{color:var(--mute);font-size:12px;margin-top:8px}.bars{display:flex;align-items:flex-end;gap:4px;height:90px;margin-top:6px}.bars i{flex:1;background:var(--blue);opacity:.75;border-radius:3px 3px 0 0;min-height:1px}
+.bl{display:flex;gap:4px;font-size:10px;color:var(--mute)}.bl span{flex:1;text-align:center}.err{background:#FEF3F2;color:var(--red);border:1px solid #FECDCA;border-radius:10px;padding:10px 12px}
+</style></head><body>
+<header><h1>Botiny admin</h1><span class="tn">TESTNET · test USDC · no real funds</span><nav><a href="#users">Users</a><a href="#calls">Calls</a><a href="#finance">Finance</a><a href="/dashboard/">Operations console →</a></nav></header>
+<main id="app"><p class="note">Loading…</p></main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const num = v => Number(v ?? 0).toLocaleString('en-GB');
+const usdc = (a, d = 4) => (Number(a ?? 0) / 1e6).toFixed(d) + ' USDC';
+const when = t => t ? new Date(t).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London' }) : '—';
+const kpi = (l, v, d = '') => '<div class="card k"><div class="l">' + l + '</div><div class="v">' + v + '</div><div class="d">' + d + '</div></div>';
+const role = r => r === 'advertiser' ? '<span class="pill adv">Advertiser</span>' : r === 'publisher' ? '<span class="pill pub">Publisher</span>' : '<span class="pill grey">' + esc(r || '—') + '</span>';
+const table = (cols, rows) => rows.length ? '<table><tr>' + cols.map(c => '<th' + (c[2] ? ' class="n"' : '') + '>' + c[0] + '</th>').join('') + '</tr>' + rows.map(r => '<tr>' + cols.map(c => '<td' + (c[2] ? ' class="n"' : '') + '>' + c[1](r) + '</td>').join('') + '</tr>').join('') + '</table>' : '<p class="note">None yet.</p>';
+async function load() {
+  const r = await fetch('/admin/api/overview', { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+function render(o) {
+  const U = o.users, C = o.calls, F = o.finance, S = C.searches;
+  const keyCount = k => (U.api_keys.find(x => x.key === k) || { n: 0 }).n;
+  const d = C.daily, max = Math.max(1, ...d.map(x => x.searches));
+  let h = '';
+  h += '<h2 id="users">Users and roles</h2><div class="g g4">'
+    + kpi('Users', num(U.total), num(U.new_7d) + ' new in 7 days')
+    + kpi('Advertisers', num(U.by_role.advertiser), num(keyCount('advertiser')) + ' with an API key')
+    + kpi('Publishers', num(U.by_role.publisher), num(keyCount('publisher')) + ' with an API key')
+    + kpi('Sign-in method', num(U.by_sign_in.email) + ' email · ' + num(U.by_sign_in.wallet) + ' wallet', num(U.by_sign_in.email_unverified) + ' email not yet confirmed')
+    + '</div>';
+  h += '<div class="g g2" style="margin-top:12px"><div class="card"><h3>Newest users</h3>' + table([
+      ['User', u => '<span class="m">' + esc(u.user) + '</span>' + (u.kind === 'email' && !u.verified ? ' <span class="pill grey">unconfirmed</span>' : '')],
+      ['Role', u => role(u.role)], ['API key', u => u.api_key ? role(u.api_key) + ' <span class="note">' + num(u.key_calls) + ' uses</span>' : '<span class="note">none</span>'],
+      ['Joined', u => when(u.created_at)], ['Last sign-in', u => when(u.last_sign_in)]], U.recent.slice(0, 15))
+    + '<p class="note">Emails are masked and wallets shortened. Role: Advertiser if the user owns an advertiser account, otherwise Publisher.</p></div>'
+    + '<div class="card"><h3>Accounts behind the roles</h3>' + table([['Advertiser accounts by origin', a => esc(a.key.replace('_', ' '))], ['Count', a => num(a.n), 1]], U.advertiser_accounts)
+    + '<h3 style="margin-top:14px">Service publishers (Botiny\'s own agents)</h3>' + table([['Service', s => '<span class="m">' + esc(s.service) + '</span>'], ['Key uses', s => num(s.uses), 1], ['Last used', s => when(s.last_used)]], U.service_publishers || [])
+    + '<p class="note" style="margin-top:12px">Agents seen in searches (no account needed to search): <b>' + num(U.agents_seen.agent_ids) + '</b> agent ids from <b>' + num(U.agents_seen.payer_wallets) + '</b> paying wallets.</p></div></div>';
+  h += '<h2 id="calls">Calls</h2><div class="g g4">'
+    + kpi('Searches (all time)', num(S.total), num(S.today) + ' today · ' + num(S.d7) + ' in 7 days · ' + num(S.d30) + ' in 30 days')
+    + kpi('Paid per query / credits', num(S.per_query) + ' / ' + num(S.credits), num(S.settled) + ' settled · ' + num(S.pending) + ' pending · ' + num(S.failed) + ' failed')
+    + kpi('With a publisher key', num(S.with_publisher_key), 'agent key requirement: ' + (C.agent_key_required ? 'ON (required)' : 'OFF (dev/test only)'))
+    + kpi('API calls (7 days)', num(C.api_7d.d7), num(C.api_7d.h24) + ' in 24h · ' + num(C.api_7d.e4xx) + ' 4xx · ' + num(C.api_7d.e5xx) + ' 5xx')
+    + '</div>';
+  h += '<div class="g g2" style="margin-top:12px"><div class="card"><h3>Searches per day (14 days, London)</h3><div class="bars">' + d.map(x => '<i title="' + x.day + ': ' + x.searches + '" style="height:' + Math.round(x.searches / max * 100) + '%"></i>').join('') + '</div><div class="bl">' + d.map((x, i) => '<span>' + (i % 2 ? '' : x.day.slice(5)) + '</span>').join('') + '</div>'
+    + '<p class="note">Demo chat searches: ' + num(S.demo_chat) + ' · mock-payment rows: ' + num(S.mock) + '</p></div>'
+    + '<div class="card"><h3>Top agents</h3>' + table([['Agent id', a => '<span class="m">' + esc(a.agent) + '</span>'], ['Searches', a => num(a.searches), 1], ['7 days', a => num(a.d7), 1], ['Last seen', a => when(a.last_seen)]], C.top_agents) + '</div></div>';
+  h += '<div class="g g2" style="margin-top:12px"><div class="card"><h3>Busiest API routes (7 days)</h3>' + table([['Route', x => '<span class="m">' + esc(x.route) + '</span>'], ['Calls', x => num(x.calls), 1], ['Errors', x => num(x.errors), 1], ['Avg ms', x => num(x.avg_ms), 1]], C.api_7d.top_routes) + '</div>'
+    + '<div class="card"><h3>Searches by publisher key</h3>' + table([['Publisher', x => '<span class="m">' + esc(x.publisher) + '</span>'], ['Searches', x => num(x.searches), 1]], C.top_publishers) + '</div></div>';
+  const W = [['Today', F.today], ['7 days', F.d7], ['All time', F.all]];
+  const line = (label, k, note = '') => '<tr><td>' + label + (note ? ' <span class="note">' + note + '</span>' : '') + '</td>' + W.map(w => '<td class="n m">' + usdc(w[1][k]) + '</td>').join('') + '</tr>';
+  h += '<h2 id="finance">Finance board <span class="tn">TESTNET</span></h2><div class="g g4">'
+    + kpi('Total revenue (all time)', usdc(F.all.total_revenue), 'settled query fees + advertiser spend')
+    + kpi('Advertiser spend', usdc(F.all.advertiser_spend), num(F.counts.charged_impressions) + ' charged impressions')
+    + kpi('Advertiser balances owed', usdc(F.balances.advertiser_prepaid_outstanding), F.balances.advertisers_with_ledger + ' advertisers with a ledger')
+    + kpi('Publisher earnings (owed)', F.publisher_earnings.totals ? usdc(F.publisher_earnings.totals.held + F.publisher_earnings.totals.review + F.publisher_earnings.totals.vested) : '—', F.publisher_earnings.totals ? 'paid out ' + usdc(F.publisher_earnings.totals.paid) : esc(F.publisher_earnings.error || ''))
+    + '</div>';
+  h += '<div class="card" style="margin-top:12px"><h3>Money in and out</h3><table><tr><th></th>' + W.map(w => '<th class="n">' + w[0] + '</th>').join('') + '</tr>'
+    + line('Agent query fees, settled', 'query_fees_settled') + line('Agent query fees, pending', 'query_fees_pending') + line('Agent query fees, failed', 'query_fees_failed')
+    + line('Advertiser spend', 'advertiser_spend', 'impression charges') + line('Agent credit top-ups', 'agent_credit_topups') + line('Data feed sales', 'data_feed_sales')
+    + line('Advertiser top-ups, on-chain', 'advertiser_topups_onchain') + line('Advertiser top-ups, mock', 'advertiser_topups_mock') + line('Manual test credits', 'admin_test_credits', 'no funds moved')
+    + '<tr><td><b>Total revenue</b></td>' + W.map(w => '<td class="n m"><b>' + usdc(w[1].total_revenue) + '</b></td>').join('') + '</tr></table>'
+    + '<p class="note">' + esc(F.notes.total_revenue) + ' ' + esc(F.notes.balances) + '</p></div>';
+  const E = F.publisher_earnings;
+  h += '<div class="g g2" style="margin-top:12px"><div class="card"><h3>Advertisers</h3>' + table([['Advertiser', a => esc(a.name || a.advertiser_id) + '<div class="note m">' + esc(a.advertiser_id) + '</div>'], ['Spend', a => usdc(a.spend), 1], ['Balance', a => usdc(a.balance), 1], ['Topped up on-chain', a => usdc(a.topped_up_onchain), 1]], F.advertisers) + '</div>'
+    + '<div class="card"><h3>Publisher earnings (click incentives)</h3>' + (E.totals ? table([['State', x => esc(x[0])], ['Amount', x => usdc(x[1]), 1]], [['Held (14-day holdback)', E.totals.held], ['In review', E.totals.review], ['Vested', E.totals.vested], ['Paid out', E.totals.paid], ['Clawed back', E.totals.clawed_back]]) : '<p class="note">' + esc(E.error) + '</p>')
+    + '<h3 style="margin-top:14px">Top earning agent wallets</h3>' + table([['Wallet', x => '<span class="m">' + esc(x.wallet) + '</span>'], ['Held', x => usdc(x.held), 1], ['Vested', x => usdc(x.vested), 1], ['Paid', x => usdc(x.paid), 1]], E.top_wallets || []) + '</div></div>';
+  h += '<div class="g g2" style="margin-top:12px"><div class="card"><h3>Other balances</h3><table><tr><td>Agent search credit outstanding</td><td class="n m">' + usdc(F.balances.agent_search_credit_outstanding) + '</td></tr><tr><td>Wallets holding search credit</td><td class="n">' + num(F.balances.credit_wallets_with_balance) + '</td></tr><tr><td>Paid queries (count)</td><td class="n">' + num(F.counts.paid_queries) + '</td></tr><tr><td>Advertiser top-ups (count)</td><td class="n">' + num(F.counts.advertiser_topups) + '</td></tr></table></div>'
+    + '<div class="card"><h3>Incentive pool ledger</h3>' + table([['Kind', x => esc(String(x.key).replaceAll('_', ' '))], ['Entries', x => num(x.n), 1], ['Amount', x => usdc(x.atomic), 1]], F.incentive_pool) + '</div></div>';
+  h += '<p class="note" style="margin-top:20px">' + esc(F.network) + '. Figures come straight from the database at ' + when(o.generated_at) + ' (London). The full ledger, on-chain receipts and CSV export are in the <a href="/dashboard/">operations console</a>.</p>';
+  $('#app').innerHTML = h;
+}
+load().then(render).catch(e => { $('#app').innerHTML = '<div class="err">Could not load the admin overview: ' + esc(e.message) + '</div>'; });
+</script></body></html>

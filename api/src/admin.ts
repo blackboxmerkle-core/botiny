@@ -60,7 +60,7 @@ export function adminRouter() {
     const agent = String(req.body?.agent_id ?? ""), query = String(req.body?.query ?? ""), k = Number(req.body?.k ?? 5);
     if (!SIM_AGENTS.includes(agent)) return res.status(400).json({ error: "agent_id must be one of " + SIM_AGENTS.join(", ") });
     const url = `http://127.0.0.1:${req.socket.localPort}/v1/recommend`;
-    const init = { method: "POST", headers: { "content-type": "application/json", "X-Agent-Id": agent } as Record<string, string>, body: JSON.stringify({ query, k }) };
+    const init = { method: "POST", headers: { "content-type": "application/json", "X-Agent-Id": agent, ...(process.env.ADMIN_TRY_PUBLISHER_KEY ? { "X-Botiny-Key": process.env.ADMIN_TRY_PUBLISHER_KEY } : {}) } as Record<string, string>, body: JSON.stringify({ query, k }) };
     try {
       let r2: Response;
       if (MODE === "mock") {
@@ -76,7 +76,7 @@ export function adminRouter() {
         const { privateKeyToAccount } = await import("viem/accounts");
         const { paidFetch } = await import("./payclient");
         const account = privateKeyToAccount((raw.startsWith("0x") ? raw : "0x" + raw) as `0x${string}`);
-        r2 = (await paidFetch(url, "/v1/recommend", { query, k }, init.body, { account, networks: ["base-sepolia"], maxAmount: 10_000n, headers: { "X-Agent-Id": agent } })).res;
+        r2 = (await paidFetch(url, "/v1/recommend", { query, k }, init.body, { account, networks: ["base-sepolia"], maxAmount: 10_000n, headers: { "X-Agent-Id": agent, ...(process.env.ADMIN_TRY_PUBLISHER_KEY ? { "X-Botiny-Key": process.env.ADMIN_TRY_PUBLISHER_KEY } : {}) } })).res;
       }
       const body: any = await r2.json().catch(() => ({}));
       const row = body.request_id ? (await q(`SELECT payment_amount_atomic::text amount_atomic, payment_status, settle_tx, payer, payment_mode, payment_network, settle_via, tos_version, tos_hash FROM requests WHERE request_id=$1`, [body.request_id]))[0] : null;

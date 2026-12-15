@@ -91,3 +91,20 @@ Server env: `/home/botiny/botiny/.env` (mode 0600). A copy of the generated and 
 - `/demo/admin` uses the operator dashboard login (`DASHBOARD_USER` / `DASHBOARD_PASSWORD` from `.env`).
 - The demo advertiser `adv:demo-showcase` is run by the sim-agents service (bids, click incentives, small capped top-ups).
 - The wallet monitor watches the demo payer (low below 0.5 USDC). To refill it, send test USDC from the sim wallet.
+
+
+## Publisher keys for agent calls (BE-18) — required at deploy
+
+`POST /v1/recommend` and `POST /mcp` now REQUIRE a publisher API key (`X-Botiny-Key: bk_pub_…`), checked before payment.
+Botiny's own agents need keys held by service publishers. Generate them on the server (the key is written to the env file, 0600, never printed):
+
+```
+docker compose exec -T api npx tsx scripts/issue-service-key.ts demo-chat /tmp/k.env DEMO_PUBLISHER_KEY   # then move the line into ~/botiny/.env
+```
+Simplest: run the script in a one-off container with the env files mounted, once per consumer:
+- `demo-chat`   -> `DEMO_PUBLISHER_KEY`  in the api service env (`~/botiny/.env`), restart api
+- `sim-agents`  -> `SIM_PUBLISHER_KEY`   in `~/botiny/sim.env`, restart sim-agents
+- optional `admin-try` -> `ADMIN_TRY_PUBLISHER_KEY` (dashboard "Try a search")
+Run the migration (0020) first. Deploy order: issue keys + set env, then deploy; otherwise the demo and sims get 401 until set.
+Re-running the script rotates that key. `AGENT_KEY_REQUIRED=0` disables the requirement (dev/tests only). Add `/admin /admin/*` to the Caddy API paths (deploy/Caddyfile does).
+

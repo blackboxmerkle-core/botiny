@@ -89,7 +89,7 @@ async function callTool(req: express.Request, base: string, name: string, args: 
   const request_id = "req_" + randomUUID();
   const { pay, tos } = await creditPay(acct.wallet, price, request_id);
   try {
-    const r = await executeSearch({ request_id, inp, settings_version, settings, pay, tos, credit: { wallet: acct.wallet }, price, agent_id: agentId(req) ?? "mcp", channel: "mcp",
+    const r = await executeSearch({ request_id, inp, settings_version, settings, pay, tos, credit: { wallet: acct.wallet }, price, agent_id: agentId(req) ?? "mcp", channel: "mcp", publisher: (req as any).botinyPublisher ?? null,
       client_req: { ip: clientIp(req), ua: req.get("user-agent") ?? "", acceptLanguage: req.get("accept-language") ?? "" } });
     return toolOk({ request_id, response_hash: r.out.hash, response: r.out.body, click_links: r.click_links,
       payment: { method: "credits", debited_atomic: Number(price), credit_balance_atomic: r.creditAfter, queries_remaining: Math.floor(r.creditAfter! / Number(price)) },

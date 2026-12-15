@@ -6,7 +6,7 @@ import { MODE } from "./payment";
 const q = async (sql: string, p: any[] = []) => (await pool.query(sql, p)).rows;
 
 // Unified ledger. All amounts in USDC atomic units (6dp). Testnet only.
-const LEDGER = `
+export const LEDGER = `
   SELECT r.received_at AS at, 'agent_query_payment' AS type, r.payment_status AS status, r.payment_mode AS mode,
          r.payer AS counterparty, r.payment_amount_atomic AS amount_atomic, r.request_id, r.settle_tx, NULL::text AS listing_id,
          NULL::int AS rank, NULL::text AS kind, r.agent_id, r.payment_network AS network, r.settle_via, r.tos_version
