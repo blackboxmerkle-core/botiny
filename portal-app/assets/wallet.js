@@ -51,7 +51,7 @@ export async function walletForAddress(address) {
 
 /** Email is added by the email sign-up flow: it puts an element with data-email-signin on the page. */
 export const emailEnabled = () => !!document.querySelector('[data-email-signin]');
-const emailLine = () => emailEnabled() ? '<b>No wallet? You can sign up with email instead.</b> Use the email option on this page.' : 'Email sign-up is not switched on for this server yet, so signing in needs a wallet.';
+const emailLine = () => 'You are signed in with email, so you can still open your dashboard: it shows data for the wallet stored on your account.';
 
 /** Plain explanation shown when no wallet is found. */
 export function noWalletHtml() {
@@ -76,4 +76,42 @@ export function renderWalletList(el, pick) {
   el.onclick = e => { const b = e.target.closest('[data-wallet-id]'); if (!b) return; const w = found.get(b.dataset.walletId); if (w) pick(w); };
   const off = onWallets(draw);
   return { draw, off };
+}
+
+// ---------- BE-17: the one wallet stored against an email account ----------
+const FOR = 'botiny.wallet.for.';   // localStorage: which wallet app (rdns/name) holds a stored address, so a later sign-in tries it first
+export function rememberWalletFor(address, w) { try { localStorage.setItem(FOR + String(address).toLowerCase(), JSON.stringify({ rdns: w.rdns || '', name: w.name || '' })); } catch { } rememberWallet(w); }
+function hintedWallet(address) {
+  let h = null; try { h = JSON.parse(localStorage.getItem(FOR + String(address).toLowerCase()) || 'null'); } catch { }
+  const ws = listWallets(); if (!h) return null;
+  return ws.find(w => h.rdns && w.rdns === h.rdns) || ws.find(w => h.name && w.name === h.name) || null;
+}
+/** Is the stored wallet connected in this browser? Never changes anything on the server.
+ *  prompt=false: silent (eth_accounts only). prompt=true: if not already exposed, ask the wallet app that held it last time (or the
+ *  only wallet found) to connect. Result state: 'match' | 'mismatch' (address = what the browser wallet offers) | 'not_connected'
+ *  | 'no_wallet' (no extension) | 'cancelled' | 'choose' (several wallets, none known). */
+export async function checkStoredWallet(stored, { prompt = false } = {}) {
+  const want = String(stored || '').toLowerCase();
+  let ws = listWallets(); if (!ws.length) ws = await discover(prompt ? 900 : 500);
+  if (!ws.length) return { state: 'no_wallet' };
+  let offered = null;
+  for (const w of ws) {
+    try { const a = ((await w.provider.request({ method: 'eth_accounts' })) || []).map(x => String(x).toLowerCase());
+      if (a.includes(want)) { rememberWallet(w); return { state: 'match', wallet: w, address: want }; }
+      if (a.length && !offered) offered = { wallet: w, address: a[0] };
+    } catch { }
+  }
+  if (!prompt) return offered ? { state: 'mismatch', ...offered } : { state: 'not_connected' };
+  const w = hintedWallet(want) || rememberedWallet() || (ws.length === 1 ? ws[0] : null);
+  if (!w) return offered ? { state: 'mismatch', ...offered } : { state: 'choose' };
+  return connectAndCompare(w, want);
+}
+export async function connectAndCompare(w, want) {
+  try {
+    const [a] = (await w.provider.request({ method: 'eth_requestAccounts' })) || [];
+    if (!a) return { state: 'not_connected' };
+    const got = String(a).toLowerCase();
+    if (got === want) { rememberWalletFor(want, w); return { state: 'match', wallet: w, address: got }; }
+    return { state: 'mismatch', wallet: w, address: got };
+  } catch (e) { return { state: e?.code === 4001 ? 'cancelled' : 'not_connected', error: e?.message }; }
 }

@@ -1,7 +1,9 @@
-// Email sign-up / sign-in for the portal, beside wallet (SIWE) sign-in. Email + password (scrypt, node:crypto), the address is
-// proven by a single-use emailed link before the first sign-in, and "forgot password" uses the same mechanism. A signed-in email
-// account gets an ordinary portal session whose principal is 'email:<account_id>' (see portal.ts), so every session-gated route
-// works unchanged; wallet-scoped data (agent wallets, x402 payers) still needs a wallet, linked or used at payment time.
+// Email sign-up / sign-in for the portal: since BE-17 the ONLY way to sign in (wallet/SIWE sign-in is retired; see portal.ts).
+// Email + password (scrypt, node:crypto), the address is proven by a single-use emailed link before the first sign-in, and
+// "forgot password" uses the same mechanism. Every sign-in (login, verify link, reset link) must choose ONE role, advertiser or
+// publisher ('agent_owner'), and the session carries only that role. A signed-in email account gets an ordinary portal session
+// whose principal is 'email:<account_id>'; wallet-scoped data is read for the ONE wallet stored on the account
+// (POST /v1/account/wallet, proven by a SIWE signature), never for whatever wallet a browser has connected.
 //
 // Delivery: RESEND_API_KEY + EMAIL_FROM sends through Resend's HTTPS API (no SDK). With no sender configured, email sign-up is
 // OFF (503 email_disabled) unless EMAIL_TEST_MODE=1, which writes each link to the server log only, clearly labelled, and makes
@@ -13,7 +15,7 @@ import { pool } from "./db";
 import { sha256 } from "./canonical";
 import { audit } from "./wallets";
 import { clientIp } from "./bans";
-import { rateLimit, cookieFor, SESSION_TTL_MS, EMAIL_PREFIX } from "./portal";
+import { rateLimit, cookieFor, SESSION_TTL_MS, EMAIL_PREFIX, signInRole, ROLE_LABEL } from "./portal";
 
 const scrypt = promisify(_scrypt) as (pw: string, salt: Buffer, len: number, opts: any) => Promise<Buffer>;
 const q = async (sql: string, p: any[] = []) => (await pool.query(sql, p)).rows;
@@ -118,13 +120,17 @@ const sendExists = async (a: { email: string }) => deliver({ to: a.email, purpos
   text: "Someone tried to sign up to Botiny with this email address, which already has an account. Sign in, or use \"Forgot password\" on the sign-in page. If it wasn't you, ignore this email." });
 
 // ---------- sessions ----------
-async function startSession(req: express.Request, res: express.Response, accountId: string) {
-  const adv = (await q("SELECT advertiser_id FROM portal_accounts WHERE account_id=$1", [accountId]))[0]?.advertiser_id ?? null;
-  const roles = adv ? ["agent_owner", "advertiser"] : ["agent_owner"];
+/** One session = one chosen role ('advertiser' or 'agent_owner', shown as "Publisher"). An account may use both roles, but a
+ *  session signed in as one role is refused by the other role's routes (requireSession(role) / sessionAdvertiser). */
+async function startSession(req: express.Request, res: express.Response, accountId: string, role: "agent_owner" | "advertiser") {
+  const acct = (await q("SELECT advertiser_id, wallet FROM portal_accounts WHERE account_id=$1", [accountId]))[0];
+  const adv = acct?.advertiser_id ?? null, roles = [role];
   const token = "bts_" + randomBytes(32).toString("base64url"), exp = new Date(Date.now() + SESSION_TTL_MS);
   await q("INSERT INTO portal_sessions(token_hash,address,roles,chain_id,expires_at) VALUES ($1,$2,$3,$4,$5)", [sha256(token), EMAIL_PREFIX + accountId, roles, 84532, exp]);
   res.set("Set-Cookie", cookieFor(req, token, SESSION_TTL_MS)).set("Cache-Control", "no-store");
-  return { kind: "email", address: EMAIL_PREFIX + accountId, roles, expires_at: exp.toISOString(), session_token: token, advertiser_id: adv };
+  await audit(EMAIL_PREFIX + accountId, "email_signin", { account_id: accountId, role });
+  return { kind: "email", address: EMAIL_PREFIX + accountId, role, role_label: ROLE_LABEL[role], roles, wallet: acct?.wallet ?? null, expires_at: exp.toISOString(), session_token: token,
+    advertiser_id: role === "advertiser" ? adv : null, ...(role === "advertiser" && !adv ? { advertiser_signup_required: true } : {}) };
 }
 /** Same-origin browser writes only: these routes set cookies, so require the portal's CSRF header like other cookie writes. */
 const clientHeader: express.RequestHandler = (req, res, next) => req.get("X-Botiny-Client") ? next() : void res.status(403).json({ error: "X-Botiny-Client header required", code: "csrf" });
@@ -156,7 +162,7 @@ export function emailAuthRouter() {
 
   r.post("/v1/auth/email/verify", clientHeader, h(async (req, res) => {
     rateLimit("em-verify-ip:" + clientIp(req), 30, 600_000);
-    const token = req.body?.token;
+    const token = req.body?.token, role = signInRole(req.body?.role);
     if (typeof token !== "string" || !/^[A-Za-z0-9_-]{40,60}$/.test(token)) throw err(400, "link is invalid", "token_invalid");
     rateLimit("em-verify-t:" + sha256(token), 5, 600_000);
     const t = (await q("SELECT t.account_id, t.pending_password_hash, a.password_hash FROM portal_email_tokens t JOIN portal_accounts a USING (account_id) WHERE t.token_hash=$1 AND t.purpose='verify' AND t.used_at IS NULL AND t.expires_at > now()", [sha256(token)]))[0];
@@ -168,19 +174,19 @@ export function emailAuthRouter() {
     await q("UPDATE portal_accounts SET password_hash=$2, password_changed_at=now(), email_verified_at=COALESCE(email_verified_at, now()) WHERE account_id=$1", [acc, bound]);
     await q("UPDATE portal_email_tokens SET used_at=now() WHERE account_id=$1 AND purpose='verify' AND used_at IS NULL", [acc]);   // other pending sign-ups die
     await audit("email:" + acc, "email_verified", { account_id: acc });
-    res.json({ verified: true, ...(await startSession(req, res, acc)) });
+    res.json({ verified: true, ...(await startSession(req, res, acc, role)) });
   }));
 
   // No separate "resend": signing up again with the same email and password sends a fresh link bound to that password.
   r.post("/v1/auth/email/login", clientHeader, h(async (req, res) => {
-    const ip = clientIp(req), { norm } = normEmail(req.body?.email);
+    const ip = clientIp(req), { norm } = normEmail(req.body?.email), role = signInRole(req.body?.role);
     rateLimit("em-login-ip:" + ip, Number(process.env.EMAIL_LOGIN_IP ?? 30), 600_000); rateLimit("em-login-e:" + norm, 10, 900_000);
     const pw = typeof req.body?.password === "string" ? req.body.password.slice(0, PASSWORD_MAX) : "";
     const a = (await q("SELECT account_id, password_hash, email_verified_at FROM portal_accounts WHERE email_norm=$1", [norm]))[0];
     const ok = await verifyPassword(pw, a?.password_hash ?? await dummy()) && !!a;
     if (!ok) throw err(401, "email or password is incorrect", "bad_credentials");
     if (!a.email_verified_at) throw err(403, "confirm your email first: use the link we sent (or ask for a new one)", "email_unverified");
-    res.json(await startSession(req, res, a.account_id));
+    res.json(await startSession(req, res, a.account_id, role));
   }));
 
   r.post("/v1/auth/email/reset/request", clientHeader, h(async (req, res) => {
@@ -194,13 +200,14 @@ export function emailAuthRouter() {
   r.post("/v1/auth/email/reset", clientHeader, h(async (req, res) => {
     rateLimit("em-reset2-ip:" + clientIp(req), 20, 600_000);
     if (typeof req.body?.password !== "string") throw err(400, "new password required", "validation", "password");
+    const role = signInRole(req.body?.role);
     const acc = await useToken(req.body?.token, "reset");
     const a = (await q("SELECT email_norm FROM portal_accounts WHERE account_id=$1", [acc]))[0];
     let pw: string; try { pw = checkPassword(req.body.password, a.email_norm); } catch (e) { await q("UPDATE portal_email_tokens SET used_at=NULL WHERE token_hash=$1", [sha256(req.body.token)]); throw e; }   // let them retry the same link
     await q("UPDATE portal_accounts SET password_hash=$2, password_changed_at=now(), email_verified_at=COALESCE(email_verified_at, now()) WHERE account_id=$1", [acc, await hashPassword(pw)]);
     await q("UPDATE portal_sessions SET revoked_at=now() WHERE address=$1 AND revoked_at IS NULL", [EMAIL_PREFIX + acc]);   // sign out everywhere
     await audit("email:" + acc, "email_password_reset", { account_id: acc });
-    res.json({ reset: true, ...(await startSession(req, res, acc)) });
+    res.json({ reset: true, ...(await startSession(req, res, acc, role)) });
   }));
   return r;
 }

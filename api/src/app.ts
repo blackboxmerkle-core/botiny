@@ -354,7 +354,9 @@ export function createApp() {
     try {
       if (!req.get("X-Agent-Signature")) {   // portal: SIWE session => earnings for the signed-in wallet + linked wallets
         const s = await sessionOf(req);
-        if (s) { const ws = [...(s.address.startsWith("email:") ? [] : [s.address]), ...(await pool.query("SELECT wallet FROM agent_owner_wallets WHERE owner_address=$1", [s.address])).rows.map((r: any) => r.wallet)];
+        if (s) {
+          if (!s.roles.includes("agent_owner")) return res.status(403).json({ error: "you are signed in as advertiser; sign in as publisher to see earnings", code: "wrong_role", role_needed: "publisher" });
+          const { ownedWallets } = await import("./portal"); const ws = await ownedWallets(s.address);
           return res.json({ address: s.address, wallets: await Promise.all(ws.map(w => earnings(w))) }); }
       }
       const engine = await pgEngine(pool);

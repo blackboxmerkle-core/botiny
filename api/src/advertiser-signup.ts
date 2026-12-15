@@ -97,6 +97,7 @@ export async function signupAdvertiser(s: Session, ip: string, b: any) {
  *  click-through; recorded in advertiser_tos_acceptances with method 'email_clickwrap'. The advertiser has no wallet; prepaying
  *  later uses any wallet holding test USDC, and that x402 payment carries the ToS-bound nonce signed by the paying wallet. */
 async function signupAdvertiserEmail(s: Session, ip: string, b: any) {
+  if (!s.roles.includes("advertiser")) throw err(403, "you are signed in as publisher; sign out and sign in as advertiser to create an advertiser account", "wrong_role");
   const L = limits(), accountId = s.address.slice(EMAIL_PREFIX.length);
   rateLimit("adv-signup-ip:" + ip, L.signup_per_ip_hour, 3_600_000); rateLimit("adv-signup-w:" + s.address, L.signup_per_wallet_hour, 3_600_000);
   const acct = (await q("SELECT account_id, email, email_verified_at, advertiser_id FROM portal_accounts WHERE account_id=$1", [accountId]))[0];
@@ -121,8 +122,7 @@ async function signupAdvertiserEmail(s: Session, ip: string, b: any) {
     await c.query("COMMIT");
   } catch (e) { await c.query("ROLLBACK").catch(() => {}); throw e; } finally { c.release(); }
   await audit(s.address, "advertiser_self_signup", { advertiser_id: id, account_id: accountId, method: "email_clickwrap", tos_version: tos.version, tos_hash: tos.sha256 });
-  const roles = [...new Set([...s.roles, "advertiser"])];
-  await q("UPDATE portal_sessions SET roles=$2 WHERE address=$1 AND revoked_at IS NULL", [s.address, roles]);
+  const roles = s.roles;   // email sessions hold one chosen role; signing up never adds a role to this or any other session
   return { status: 201, body: { advertiser_id: id, created: true, email: acct.email, wallet: null, roles, tos: { version: tos.version, sha256: tos.sha256, method: "email_clickwrap" }, api_key: null } };
 }
 

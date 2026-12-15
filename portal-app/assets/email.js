@@ -1,7 +1,8 @@
-// Botiny portal: email sign-up / sign-in UI (beside wallet sign-in). Plain ES module.
-// ctx = { api, esc, loading, errorBox, done(session) }. The confirmation / reset links are NEVER shown here: the server emails them
+// Botiny portal: email sign-up / sign-in UI, the only way to sign in (BE-17). Plain ES module.
+// ctx = { api, esc, loading, errorBox, done(session), getRole(), needRole() }; link pages also get roleHtml(pre) and wireRole().
+// Every sign-in sends the role chosen on the page ('advertiser' | 'publisher'); nothing is defaulted. The confirmation / reset links are NEVER shown here: the server emails them
 // (or, in test mode, only writes them to its own log).
-const NEXT_KEY = 'botiny.email.next';
+const NEXT_KEY = 'botiny.email.next', ROLE_KEY = 'botiny.email.role';
 const ERR = {
   bad_credentials: 'Email or password is incorrect.',
   email_unverified: 'Confirm your email first: open the link we sent. If you can\'t find it, create the account again with the same email and password to get a new link.',
@@ -10,7 +11,8 @@ const ERR = {
   token_invalid: 'This link has expired or was already used. Create the account again, or use "Forgot password", to get a new one.',
   email_disabled: 'Email sign-up is not switched on for this server.',
   rate_limited: 'Too many attempts. Wait a few minutes and try again.',
-  csrf: 'The request was blocked. Reload the page and try again.'
+  csrf: 'The request was blocked. Reload the page and try again.',
+  role_required: 'Choose Advertiser or Publisher first.'
 };
 const nextPage = () => { const p = new URLSearchParams(location.search).get('next'); return /^[a-z-]+\.html$/.test(p || '') ? p : null; };
 export const emailLinkInHash = () => { const m = /^#(verify|reset)=([A-Za-z0-9_-]{20,80})$/.exec(location.hash); return m ? { kind: m[1], token: m[2] } : null; };
@@ -34,14 +36,12 @@ export async function mountEmail(slot, ctx, { startedFrom = null } = {}) {
   try { cfg = await ctx.api('/v1/auth/email/config'); } catch { cfg = null; }
   if (!cfg || !cfg.enabled) {
     slot.removeAttribute('data-email-signin'); slot.className = 'muted mt'; slot.style.fontSize = '13px';
-    slot.innerHTML = 'Email sign-up is not switched on for this server yet, so signing in needs a wallet.';
-    document.querySelectorAll('[data-email-hint]').forEach(x => x.innerHTML = 'Email sign-up is not switched on for this server yet, so signing in needs a wallet.');
+    slot.innerHTML = '<div class="note red" role="alert">Email sign-in is not switched on for this server, so nobody can sign in here yet. Ask the operator to configure an email sender (or test mode).</div>';
     return null;
   }
   slot.setAttribute('data-email-signin', ''); slot.className = 'card mt'; slot.style.cssText = 'padding:16px';
-  document.querySelectorAll('[data-email-hint]').forEach(x => x.innerHTML = '<b>No wallet? You can sign up with email instead.</b> Use the email form on this page.');
   const test = cfg.test_mode ? '<div class="note" role="status" data-email-test><b>Test mode: no email is sent.</b> Confirmation links are written to the server log only, so only the server operator can finish a sign-up here.</div>' : '';
-  slot.innerHTML = '<h2 style="margin:0 0 4px">Or use email</h2><p class="sub" style="margin:0 0 10px">Email and password. We email you a link once to confirm the address. A wallet is only needed later, to prepay campaigns.</p>' + test
+  slot.innerHTML = '<h2 style="margin:0 0 4px">Email</h2><p class="sub" style="margin:0 0 10px">Email and password. We email you a link once to confirm the address. After you sign in you connect your wallet once; it is stored against this email.</p>' + test
     + '<div class="chips mb mt" id="em-tabs" role="tablist"><span class="chip on" role="tab" data-tab="login">Sign in</span><span class="chip" role="tab" data-tab="signup">Create account</span><span class="chip" role="tab" data-tab="forgot">Forgot password</span></div>'
     + '<div id="em-body"></div>';
   const body = slot.querySelector('#em-body'), tabs = slot.querySelectorAll('#em-tabs .chip');
@@ -60,10 +60,13 @@ export async function mountEmail(slot, ctx, { startedFrom = null } = {}) {
       ev.preventDefault(); const d = new FormData(form), email = String(d.get('email') || '').trim(), password = String(d.get('password') || '');
       form.querySelectorAll('.ferr').forEach(x => x.remove()); const btn = form.querySelector('button'); btn.disabled = true; out.innerHTML = ctx.loading('Working…');
       try {
-        if (name === 'login') { const s = await ctx.api('/v1/auth/email/login', { method: 'POST', body: { email, password } }); sessionStorage.setItem('botiny.bts', s.session_token); out.innerHTML = ctx.loading('Signed in…'); ctx.done(s); return; }
+        if (name === 'login') {
+          const role = ctx.getRole?.(); if (!role) { out.innerHTML = '<div class="note red" role="alert">Choose <b>Advertiser</b> or <b>Publisher</b> above, then sign in.</div>'; ctx.needRole?.(); btn.disabled = false; return; }
+          const s = await ctx.api('/v1/auth/email/login', { method: 'POST', body: { email, password, role } }); sessionStorage.setItem('botiny.bts', s.session_token); out.innerHTML = ctx.loading('Signed in…'); ctx.done(s); return; }
         if (name === 'signup') {
           const r = await ctx.api('/v1/auth/email/signup', { method: 'POST', body: { email, password } });
           if (startedFrom) try { localStorage.setItem(NEXT_KEY, startedFrom); } catch { }
+          try { const r0 = ctx.getRole?.(); if (r0) localStorage.setItem(ROLE_KEY, r0); else localStorage.removeItem(ROLE_KEY); } catch { }   // shown (not silently used) on the confirm-link page
           sent(out, 'If the address can be used, we sent a link to confirm it. Open it in this browser and type your password again to finish. It works once and lasts 24 hours.'); form.reset(); btn.disabled = false; return;
         }
         await ctx.api('/v1/auth/email/reset/request', { method: 'POST', body: { email } });
@@ -77,23 +80,27 @@ export async function mountEmail(slot, ctx, { startedFrom = null } = {}) {
   return cfg;
 }
 
+const remembered = () => { try { const r = localStorage.getItem(ROLE_KEY); return r === 'advertiser' || r === 'publisher' ? r : null; } catch { return null; } };
 /** Full-page handling of #verify= / #reset= links: replaces the sign-in copy (left) and clears the preview (right). */
 export function renderEmailLink(left, right, link, ctx) {
   if (right) right.innerHTML = '';
   const isVerify = link.kind === 'verify';
   left.innerHTML = '<span class="net">testnet · base-sepolia</span><h1 style="font-size:30px;margin:14px 0 8px">' + (isVerify ? 'Confirm your email' : 'Choose a new password') + '</h1>'
     + '<p class="sub mb">' + (isVerify ? 'Type the password you chose when you created the account. This keeps anyone else from using your address.' : 'Pick a new password. You will be signed out everywhere else.') + '</p>'
-    + '<form id="em-link-form" novalidate>' + (isVerify ? pwField('password', 'Your password', 'lk-pw') : pwField('password', 'New password', 'lk-pw', 'At least 10 characters.') + pwField('confirm', 'New password again', 'lk-pw2'))
+    + '<form id="em-link-form" novalidate>' + (ctx.roleHtml ? ctx.roleHtml(remembered()) : '') + (isVerify ? pwField('password', 'Your password', 'lk-pw') : pwField('password', 'New password', 'lk-pw', 'At least 10 characters.') + pwField('confirm', 'New password again', 'lk-pw2'))
     + '<button class="btn" type="submit">' + (isVerify ? 'Confirm and sign in' : 'Set password and sign in') + '</button><div id="em-out" class="mt" aria-live="polite"></div></form>'
     + '<p class="muted mt" style="font-size:13px"><a href="signin.html" style="color:var(--blue)">Back to sign in</a></p>';
   const form = left.querySelector('#em-link-form'), out = left.querySelector('#em-out');
+  ctx.wireRole?.();
   if (!isVerify) form.querySelector('#lk-pw').setAttribute('autocomplete', 'new-password');
   form.onsubmit = async ev => {
     ev.preventDefault(); const d = new FormData(form), password = String(d.get('password') || ''); form.querySelectorAll('.ferr').forEach(x => x.remove());
     if (!isVerify && password !== String(d.get('confirm') || '')) { out.innerHTML = '<div class="note red" role="alert">The two passwords are different.</div>'; return; }
-    const btn = form.querySelector('button'); btn.disabled = true; out.innerHTML = ctx.loading('Working…');
+    const role = ctx.getRole?.(); if (!role) { out.innerHTML = '<div class="note red" role="alert">Choose <b>Advertiser</b> or <b>Publisher</b> first.</div>'; ctx.needRole?.(); return; }
+    const btn = form.querySelector('button[type="submit"]'); btn.disabled = true; out.innerHTML = ctx.loading('Working…');
     try {
-      const s = await ctx.api(isVerify ? '/v1/auth/email/verify' : '/v1/auth/email/reset', { method: 'POST', body: { token: link.token, password } });
+      const s = await ctx.api(isVerify ? '/v1/auth/email/verify' : '/v1/auth/email/reset', { method: 'POST', body: { token: link.token, password, role } });
+      try { localStorage.removeItem(ROLE_KEY); } catch { }
       sessionStorage.setItem('botiny.bts', s.session_token); out.innerHTML = ctx.loading('Signed in…'); ctx.done(s);
     } catch (e) {
       out.innerHTML = fieldErr(form, e, ctx); btn.disabled = false;

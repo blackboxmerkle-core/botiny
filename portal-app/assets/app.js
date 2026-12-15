@@ -2,7 +2,7 @@
 const PAGE = document.currentScript?.dataset.page || document.querySelector('script[data-page]').dataset.page;
 const qs = new URLSearchParams(location.search);
 import { mountEmail, renderEmailLink, takeEmailLink, emailLinkInHash, redirectAfterEmail, emailTosCard, createEmailAdvertiser, PREPAY_NOTE } from './email.js';
-import { listWallets, onWallets, rememberWallet, rememberedWallet, walletForAddress, renderWalletList, noWalletHtml } from './wallet.js';
+import { listWallets, onWallets, rememberWallet, rememberedWallet, walletForAddress, renderWalletList, noWalletHtml, checkStoredWallet, connectAndCompare, rememberWalletFor } from './wallet.js';
 const CFG = window.BOTINY_CONFIG;
 for (const k of ['api', 'mode']) if (qs.has(k)) localStorage.setItem('botiny.' + k, qs.get(k));
 const API = (localStorage.getItem('botiny.api') ?? CFG.apiBase).replace(/\/$/, '');
@@ -97,10 +97,11 @@ async function loadSession() {
   try { SESSION = await api('/v1/auth/session'); } catch (e) { SESSION = null; if (e.status !== 401) throw e; }
   const who = $('.side .who');
   if (who) who.innerHTML = SESSION
-    ? `<span class="muted">Signed in (${SESSION.kind === 'email' ? 'email' : 'SIWE'} · expires ${new Date(SESSION.expires_at).toLocaleTimeString('en-GB', { timeStyle: 'short' })})</span><b>${SESSION.kind === 'email' ? esc(SESSION.email || 'email account') : short(SESSION.address)}</b><span class="muted">Roles: ${esc(SESSION.roles.map(roleLabel).join(' · '))}</span>${SESSION.advertiser_id ? `<br><span class="muted">Advertiser <span class="mono">${esc(SESSION.advertiser_id)}</span></span>` : ''}<div style="margin-top:8px;display:flex;gap:12px"><a href="#" id="logout" style="padding:0;color:var(--red)">Sign out</a>${SESSION.roles.includes('advertiser') && !SESSION.advertiser_self_serve ? '<a href="#" id="unlink" style="padding:0;color:var(--sub)">Unlink advertiser</a>' : ''}</div><div class="modebar">Live API · <button data-sample>switch to sample data</button></div>`
+    ? `<span class="muted">Signed in (${SESSION.kind === 'email' ? 'email' : 'SIWE'} · expires ${new Date(SESSION.expires_at).toLocaleTimeString('en-GB', { timeStyle: 'short' })})</span><b>${SESSION.kind === 'email' ? esc(SESSION.email || 'email account') : short(SESSION.address)}</b><span class="muted" data-signed-in-as>Signed in as <b>${esc(SESSION.roles.map(r => ROLE_NAME[r] || roleLabel(r)).join(' · '))}</b></span><span class="muted" data-who-wallet>Wallet: ${SESSION.wallet ? '<span class="mono">' + esc(short(SESSION.wallet)) + '</span>' : 'none yet'}</span>${SESSION.advertiser_id ? `<br><span class="muted">Advertiser <span class="mono">${esc(SESSION.advertiser_id)}</span></span>` : ''}<div style="margin-top:8px;display:flex;gap:12px"><a href="#" id="logout" style="padding:0;color:var(--red)">Sign out</a>${SESSION.roles.includes('advertiser') && !SESSION.advertiser_self_serve ? '<a href="#" id="unlink" style="padding:0;color:var(--sub)">Unlink advertiser</a>' : ''}</div><div class="modebar">Live API · <button data-sample>switch to sample data</button></div>`
     : `<span class="muted">Not signed in</span><div style="margin-top:8px"><a href="signin.html" style="padding:0;color:var(--blue)">Sign in</a></div><div class="modebar">Live API · <button data-sample>switch to sample data</button></div>`;
   $('#logout')?.addEventListener('click', async ev => { ev.preventDefault(); try { await api('/v1/auth/logout', { method: 'POST' }); } catch { } sessionStorage.removeItem('botiny.bts'); location.href = 'signin.html'; });
   $('#unlink')?.addEventListener('click', async ev => { ev.preventDefault(); await unlinkAdvertiser(); });
+  if (SESSION) applyRoleNav();
   return SESSION;
 }
 async function unlinkAdvertiser() {
@@ -108,30 +109,132 @@ async function unlinkAdvertiser() {
   try { const r = await api('/v1/advertisers/me/link', { method: 'DELETE' }); alert(`Unlinked ${short(r.address)} from ${r.advertiser_id}.`); location.reload(); }
   catch (e) { alert((e.code === 'not_linked' ? 'No wallet is linked to this advertiser. ' : '') + e.message + (e.code ? ` (${e.code})` : '')); }
 }
-const isAdv = () => SESSION?.roles?.includes('advertiser');
-const roleLabel = (r) => r === 'agent_owner' ? 'agent owner' : String(r).replaceAll('_', ' ');
+const isAdv = () => !!(SESSION?.roles?.includes('advertiser') && SESSION?.advertiser_id);
+const roleLabel = (r) => r === 'agent_owner' ? 'publisher' : String(r).replaceAll('_', ' ');
+
+// ---------- BE-17: one role per sign-in, one stored wallet per email account ----------
+const ROLE_NAME = { agent_owner: 'Publisher', advertiser: 'Advertiser' };
+const ROLE_PAGES = { agent_owner: ['overview', 'agents', 'agent-detail'], advertiser: ['advertiser', 'advertiser-signup', 'campaigns', 'campaign-new', 'campaign-detail', 'topup'] };
+const sessRole = s => s?.role || (s?.roles?.length === 1 ? s.roles[0] : null);
+const homeFor = s => sessRole(s) === 'advertiser' ? (s.advertiser_id ? 'advertiser.html' : 'advertiser-signup.html') : 'overview.html';
+function nextFor(s) {   // ?next= (or the page remembered at sign-up) only when it belongs to the role chosen at sign-in
+  const nx = redirectAfterEmail(s), page = String(nx).replace(/\.html$/, ''), r = sessRole(s);
+  const other = Object.entries(ROLE_PAGES).filter(([k]) => k !== r).flatMap(([, v]) => v);
+  return nx && /^[a-z-]+\.html$/.test(nx) && !other.includes(page) && !['overview', 'advertiser'].includes(page) ? nx : homeFor(s);
+}
+/** Sidebar: show only the chosen role's section, named "Publisher" for agent owners. */
+function applyRoleNav() {
+  const r = sessRole(SESSION); if (!r) return;
+  const hide = Object.entries(ROLE_PAGES).filter(([k]) => k !== r).flatMap(([, v]) => v);
+  document.querySelectorAll('.side a[href$=".html"], .mob-nav a[href$=".html"]').forEach(a => {
+    const p = a.getAttribute('href').replace(/\.html$/, '');
+    if (hide.includes(p)) a.hidden = true;
+    if (a.classList.contains('brand')) a.setAttribute('href', homeFor(SESSION));
+  });
+  document.querySelectorAll('.side .lbl').forEach(l => {
+    const t = l.textContent.trim();
+    if (t === 'Agent owner') l.textContent = 'Publisher';
+    if ((r === 'agent_owner' && t === 'Advertiser') || (r === 'advertiser' && /^(Agent owner|Publisher)$/.test(t))) l.hidden = true;
+  });
+  if (r === 'advertiser') document.querySelectorAll('.side a[href="overview.html"]').forEach(a => a.hidden = true);
+}
+/** A page that belongs to the other role: say so plainly (the API refuses it too). */
+function roleGuard(m) {
+  const r = sessRole(SESSION); if (!SESSION || !r) return true;
+  const owner = Object.entries(ROLE_PAGES).find(([, v]) => v.includes(PAGE))?.[0];
+  if (!owner || owner === r) return true;
+  if (PAGE === 'overview') { location.replace(homeFor(SESSION)); return false; }
+  m.innerHTML = header(ROLE_NAME[owner] + ' page', '') + empty('You signed in as ' + ROLE_NAME[r], 'This page is for ' + ROLE_NAME[owner].toLowerCase() + 's. Each sign-in opens one dashboard: sign out and sign in as ' + ROLE_NAME[owner] + ' to see it.', '<a class="btn" href="' + homeFor(SESSION) + '">Go to my dashboard</a><a class="btn ghost" href="#" data-logout>Sign out</a>');
+  m.querySelector('[data-logout]').onclick = async ev => { ev.preventDefault(); try { await api('/v1/auth/logout', { method: 'POST' }); } catch { } sessionStorage.removeItem('botiny.bts'); location.href = 'signin.html'; };
+  return false;
+}
+const roleChooser = (pre = null) => '<fieldset class="role-pick" id="role-pick" style="border:0;padding:0;margin:0 0 6px"><legend style="font-weight:600;margin-bottom:6px">I\'m signing in as <span class="muted" style="font-weight:400">(choose one)</span></legend><div class="grid g2 mb">'
+  + [['advertiser', 'Advertiser', 'You promote a business to agents: listings, promotion bids, top-ups and results.'], ['publisher', 'Publisher', 'You run agents or apps that query Botiny and show its results: queries, spend, clicks and earnings.']]
+    .map(([v, t, d]) => '<label class="role' + (pre === v ? ' on' : '') + '" style="cursor:pointer"><input type="radio" name="role" value="' + v + '"' + (pre === v ? ' checked' : '') + ' style="width:auto"> <b>' + t + '</b><p>' + d + '</p></label>').join('') + '</div></fieldset>';
+const chosenRole = () => document.querySelector('input[name="role"]:checked')?.value || null;
+function wireRoleChooser() {
+  document.querySelectorAll('#role-pick input[name="role"]').forEach(i => i.onchange = () => { document.querySelectorAll('#role-pick .role').forEach(l => l.classList.toggle('on', l.contains(document.querySelector('input[name="role"]:checked')))); $('#role-pick')?.classList.remove('need'); document.querySelector('#role-err')?.remove(); });
+}
+function needRole() {
+  const f = $('#role-pick'); if (!f) return;
+  f.classList.add('need'); if (!$('#role-err')) f.insertAdjacentHTML('beforeend', '<div class="note red" id="role-err" role="alert">Choose <b>Advertiser</b> or <b>Publisher</b> first. Each sign-in opens one dashboard.</div>');
+  f.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+const accountIdOf = s => String(s.address || '').replace(/^email:/, '');
+const WALLET_ERR = { wallet_already_set: 'This account already has a different wallet. It was not changed.', wallet_linked_elsewhere: 'This wallet is already connected to another Botiny account.', advertiser_conflict: null, advertiser_linked_elsewhere: null, email_unverified: 'Confirm your email first.', link_resource_missing: 'The signed message was not for this account. Try again.', bad_signature: 'The signature does not match the wallet. Try again with the same wallet.', nonce_expired: 'The request expired. Try again.' };
+/** Prove control of a wallet (free EIP-4361 signature) and store it against the signed-in email account. */
+async function linkWallet(w, s) {
+  const [addr] = (await w.provider.request({ method: 'eth_requestAccounts' })) || [];
+  if (!addr) throw Object.assign(new Error('The wallet did not return an account. Unlock it and try again.'), { code: 'no_account' });
+  const n = await api('/v1/auth/siwe/nonce'), now = new Date(), exp = new Date(+now + 10 * 60e3);
+  const message = `${n.domain} wants you to sign in with your Ethereum account:\n${toChecksum(addr)}\n\nConnect this wallet to my Botiny account ${s.email || ''} (testnet). This will not trigger a blockchain transaction or cost any gas.\n\nURI: ${n.uri}\nVersion: ${n.version}\nChain ID: ${n.chain_id}\nNonce: ${n.nonce}\nIssued At: ${now.toISOString()}\nExpiration Time: ${exp.toISOString()}\nResources:\n- botiny:account:${accountIdOf(s)}`;
+  const signature = await w.provider.request({ method: 'personal_sign', params: [utf8hex(message), addr] });
+  const r = await api('/v1/account/wallet', { method: 'POST', body: { message, signature } });
+  rememberWalletFor(r.wallet, w);
+  return r;
+}
+const walletErrHtml = e => (e.code === 4001 || e.code === 'ACTION_REJECTED') ? '<div class="note">Signature request cancelled. Nothing was stored.</div>' : errorBox(Object.assign(e, { message: WALLET_ERR[e.code] || e.message || 'Could not connect the wallet.' }), false);
+/** Connect-wallet card: used after sign-in when the account has no wallet, and from the dashboard banner. */
+function renderConnect(el, s, { onDone, onSkip } = {}) {
+  el.innerHTML = '<div class="card" id="connect-wallet"><h2 style="margin-top:0">Connect your wallet</h2><p class="sub">Your account <b>' + esc(s.email || '') + '</b> has no wallet yet. Connect the wallet ' + (sessRole(s) === 'advertiser' ? 'you pay with' : 'your agents pay with') + '. You sign a free message to prove it is yours (no transaction, no gas). It is stored against your email, and your dashboard reads its data from Botiny. Next time you sign in, we look for this same wallet.</p>'
+    + '<p class="muted" style="font-size:13px">Used to sign in with a wallet before? Connect that same wallet: its agents, advertiser account and suggestions come with it.</p>'
+    + '<div id="cw-list" class="mb"></div><div id="cw-out" class="mt"></div>' + (onSkip ? '<button type="button" class="btn ghost mt" id="cw-skip">Skip for now, open my dashboard</button>' : '') + '</div>';
+  if (onSkip) $('#cw-skip', el).onclick = onSkip;
+  let busy = false;
+  renderWalletList($('#cw-list', el), async w => {
+    if (busy) return; busy = true; const out = $('#cw-out', el);
+    try {
+      out.innerHTML = loading('Waiting for ' + esc(w.name) + '…'); const r = await linkWallet(w, s);
+      const adopted = r.adopted ? ' Data from your earlier wallet sign-in came with it' + (r.adopted.advertiser_id ? ' (advertiser ' + esc(r.adopted.advertiser_id) + ')' : '') + '.' : '';
+      out.innerHTML = '<div class="note blue" role="status"><b>Wallet connected:</b> <span class="mono">' + esc(short(r.wallet)) + '</span> is now stored on your account.' + adopted + '</div>';
+      setTimeout(() => onDone?.(r), 900);
+    } catch (e) {
+      busy = false;
+      out.innerHTML = e.code === 'advertiser_conflict' || e.code === 'advertiser_linked_elsewhere' ? '<div class="note red" role="alert">' + esc(e.message) + '. Nothing was stored.</div>' : walletErrHtml(e);
+    }
+  });
+}
+const walletStateHtml = (s, c) => {
+  const mine = '<span class="mono">' + esc(short(s.wallet)) + '</span>';
+  if (c.state === 'match') return '<div class="note blue mb" data-wallet-state="match" role="status"><b>Wallet ' + mine + '</b> is connected in this browser. Your dashboard shows data for this wallet.</div>';
+  if (c.state === 'mismatch') return '<div class="note red mb" data-wallet-state="mismatch" role="alert"><b>Different wallet connected.</b> Your browser wallet is offering <span class="mono">' + esc(short(c.address)) + '</span>, but this account\'s wallet is ' + mine + '. The dashboard shows data for ' + mine + ' and the stored wallet has not been changed. To use it here, switch to ' + mine + ' in ' + esc(c.wallet?.name || 'your wallet app') + '.</div>';
+  return '<div class="note mb" data-wallet-state="' + esc(c.state) + '" role="status"><b>Wallet not connected in this browser.</b> ' + (c.state === 'no_wallet' ? 'No wallet extension was found here. ' : '') + 'Your dashboard still shows data for your account\'s wallet ' + mine + ', read from Botiny.' + (c.state !== 'no_wallet' ? ' <button type="button" class="btn ghost sm" data-reconnect>Connect ' + mine + '</button>' : '') + '</div>';
+};
+/** Dashboard banner: the stored wallet decides what data is shown; the browser wallet is only checked, never adopted. */
+async function walletBanner(m) {
+  if (!SESSION || SESSION.kind !== 'email') return;
+  const slot = document.createElement('div'); slot.id = 'wallet-banner';
+  const top = m.querySelector('.top'); top ? top.after(slot) : m.prepend(slot);
+  if (!SESSION.wallet) {
+    slot.innerHTML = '<div class="note mb" data-wallet-state="none" role="status"><b>No wallet on this account yet.</b> Connect the wallet ' + (sessRole(SESSION) === 'advertiser' ? 'you pay with' : 'your agents pay with') + ' so your dashboard can show its data. <button type="button" class="btn sm" data-connect>Connect wallet</button></div>';
+    slot.querySelector('[data-connect]').onclick = () => renderConnect(slot, SESSION, { onDone: () => location.reload() });
+    return;
+  }
+  const show = c => { slot.innerHTML = walletStateHtml(SESSION, c); const b = slot.querySelector('[data-reconnect]'); if (b) b.onclick = async () => show(await checkStoredWallet(SESSION.wallet, { prompt: true })); };
+  show(await checkStoredWallet(SESSION.wallet, { prompt: false }));
+}
+/** After a successful email sign-in: connect (first time) or look for (later) the stored wallet, then open the chosen dashboard. */
+async function afterSignIn(s) {
+  const l = $('#signin-copy') || $('.auth .l > div:last-of-type'), r = $('#signin-preview') || $('.auth .r > div:last-of-type');
+  const go = () => location.replace(nextFor(s));
+  if (r) r.innerHTML = '';
+  if (!s.wallet) return renderConnect(l, s, { onDone: x => { if (sessRole(s) === 'advertiser' && x.advertiser_id) s.advertiser_id = x.advertiser_id; go(); }, onSkip: go });
+  l.innerHTML = loading('Signed in as ' + esc(ROLE_NAME[sessRole(s)] || '') + '. Looking for your wallet ' + esc(short(s.wallet)) + '…');
+  const handle = c => {
+    if (c.state !== 'mismatch' && c.state !== 'choose') return go();   // match, no extension, not connected, cancelled: the dashboard says which
+    l.innerHTML = (c.state === 'mismatch' ? walletStateHtml(s, c) : '<div class="note mb" role="status">Choose the wallet app that holds <span class="mono">' + esc(short(s.wallet)) + '</span>.</div><div id="cw-list" class="mb"></div>')
+      + '<button type="button" class="btn" id="go-dash">Continue to my dashboard</button>';
+    $('#go-dash').onclick = go;
+    if (c.state === 'choose') renderWalletList($('#cw-list'), async w => handle(await connectAndCompare(w, String(s.wallet).toLowerCase())));
+  };
+  handle(await checkStoredWallet(s.wallet, { prompt: true }));
+}
 function needSession(m) { if (!SESSION) { m.innerHTML += empty('Sign in to see this page', 'Portal data is scoped to your signed-in account (and any wallets you have linked).', '<a class="btn" href="signin.html">Sign in</a>'); return false; } return true; }
-function needAdv(m) { if (!isAdv()) { m.innerHTML += empty('Advertiser account needed', 'Create your advertiser account in one step: accept the terms (a signature with a wallet, or a tick box with an email account), add a listing and prepay. No API key needed.', '<a class="btn" href="advertiser-signup.html">Create advertiser account</a><a class="btn ghost" href="signin.html#link">I have an API key</a>'); return false; } return true; }
+function needAdv(m) { if (!isAdv()) { m.innerHTML += empty('Advertiser account needed', 'Create your advertiser account in one step: accept the terms (a tick box), add a listing and prepay. No API key needed.', '<a class="btn" href="advertiser-signup.html">Create advertiser account</a>'); return false; } return true; }
 
 // ---------- pages ----------
 const PAGES = {};
 
-// SIWE (EIP-4361) sign-in with one discovered wallet. Used by signin.html and by advertiser sign-up step 1.
-async function siweLogin(w, { advertiser = false, apiKey = '', onMessage } = {}) {
-  const provider = w.provider;
-  const [addr] = (await provider.request({ method: 'eth_requestAccounts' })) || [];
-  if (!addr) throw Object.assign(new Error('The wallet did not return an account. Unlock it and try again.'), { code: 'no_account' });
-  const n = await api('/v1/auth/siwe/nonce');                      // fresh single-use nonce (5 min); domain, URI and chain come from the API
-  const now = new Date(), exp = new Date(+now + 10 * 60e3);
-  const res = ['botiny:role:agent_owner', ...(advertiser ? ['botiny:role:advertiser'] : [])];
-  const message = `${n.domain} wants you to sign in with your Ethereum account:\n${toChecksum(addr)}\n\n${n.statement}\n\nURI: ${n.uri}\nVersion: ${n.version}\nChain ID: ${n.chain_id}\nNonce: ${n.nonce}\nIssued At: ${now.toISOString()}\nExpiration Time: ${exp.toISOString()}\nResources:\n${res.map(x => '- ' + x).join('\n')}`;
-  onMessage?.(message);
-  const signature = await provider.request({ method: 'personal_sign', params: [utf8hex(message), addr] });
-  const body = { message, signature }; if (advertiser && apiKey) body.api_key = apiKey;
-  const s = await api('/v1/auth/siwe/verify', { method: 'POST', body });
-  sessionStorage.setItem('botiny.bts', s.session_token); rememberWallet(w);
-  return s;
-}
 const SIWE_ERR = { domain_mismatch: 'The message domain doesn\'t match the API host.', uri_mismatch: 'URI mismatch.', bad_signature: 'Signature rejected or wrong signer. Smart-contract wallets are checked on-chain on Base Sepolia (ERC-1271 / ERC-6492); if yours is not deployed there or does not support it, use another wallet.', nonce_expired: 'Nonce expired or already used. Try again.', message_expired: 'Message expired. Try again.', chain_not_allowed: 'Only testnet chain ids are allowed.' };
 const siweErrorHtml = e => (e.code === 4001 || e.code === 'ACTION_REJECTED') ? '<div class="note">Signature request cancelled.</div>' : errorBox(Object.assign(e, { message: SIWE_ERR[e.code] || e.message || 'Sign-in failed.' }), false);
 const EMAIL_SLOT = '<div id="email-slot" data-email-slot class="muted mt" style="font-size:13px">Checking email sign-in…</div>';
@@ -140,45 +243,18 @@ const emailCtx = (done) => ({ api, esc, loading, errorBox, done });   // the ema
 PAGES.signin = async () => {
   const l = $('#signin-copy') || $('.auth .l > div:last-of-type');
   const r = $('#signin-preview') || $('.auth .r > div:last-of-type');
-  l.innerHTML = `<span class="net">testnet · base-sepolia</span><h1 style="font-size:34px;margin:14px 0 8px">Sign in to Botiny</h1><p class="sub mb">Use a wallet (sign a free EIP-4361 message: no transaction, no gas) or an email account. Wallet sign-in needs no password.</p>
-  <label>I'm signing in as</label><div class="grid g2 mb"><label class="role on"><input type="checkbox" id="r-agent" checked disabled> <b>Agent owner</b><p>See agents by wallet, spend, clicks and incentive earnings. Always included.</p></label><label class="role"><input type="checkbox" id="r-adv"> <b>Advertiser</b><p>Create an account (wallet or email). No API key needed.</p></label></div>
-  <div class="field" id="keyrow" style="display:none"><label>Existing advertiser API key (optional, only to link an account you already have)</label><input id="apikey" class="mono" placeholder="adv_…" autocomplete="off"><div class="hint">Checked by hash server-side; never stored in this browser.</div></div>
-  <label>Connect wallet</label>
-  <div id="wallet-list" class="mb"></div>
-  <div id="out" class="mt"></div>
-  <div class="note mt" id="smart-note" hidden><b>Smart wallets.</b> Wallets that appear above can sign in. Smart-contract wallets (for example Safe, or Coinbase Smart Wallet when it shows up in the list) are verified on-chain on Base Sepolia with ERC-1271 / ERC-6492, so they need that network to be reachable.</div>
+  l.innerHTML = `<span class="net">testnet · base-sepolia</span><h1 style="font-size:34px;margin:14px 0 8px">Sign in to Botiny</h1><p class="sub mb">Sign in with your email. Then connect your wallet once: it is stored against your email, and next time we look for it for you.</p>
+  ${roleChooser()}
   ${EMAIL_SLOT}
-  <details class="card mt" id="link"><summary style="cursor:pointer;font-weight:600">Already signed in? Link an advertiser API key</summary><div class="mt row"><input id="lk" class="mono" placeholder="adv_…" style="flex:1"><button class="btn ghost sm" id="lkbtn">Link</button></div><div id="lkout"></div></details>
-  <p class="muted mt" style="font-size:12px">By signing you agree to the portal terms. <a href="../docs/" style="color:var(--blue)">Read the docs</a>.</p>`;
-  r.innerHTML = `<div class="card"><div class="row sp mb"><b>Message to sign</b><span class="muted" id="nn">fetching nonce…</span></div><pre id="msg">—</pre><div class="row mt"><button type="button" class="btn" id="sign-btn">Sign with my wallet</button></div></div>`;
-  if (location.hash === '#advertiser' || qs.get('as') === 'advertiser') { $('#r-adv').checked = true; $('#r-adv').closest('.role').classList.add('on'); $('#keyrow').style.display = ''; }
-  $('#r-adv').onchange = e => { $('#keyrow').style.display = e.target.checked ? '' : 'none'; e.target.closest('.role').classList.toggle('on', e.target.checked); };
-  let busy = false;
-  const run = async w => {
-    if (busy) return; busy = true; const out = $('#out');
-    try {
-      out.innerHTML = loading('Waiting for ' + esc(w.name) + '…');
-      const adv = $('#r-adv').checked, s = await siweLogin(w, { advertiser: adv, apiKey: $('#apikey').value.trim(), onMessage: m => { $('#msg').textContent = m; } });
-      out.innerHTML = loading('Signed in, opening the dashboard…');
-      const nx = /^[a-z-]+\.html$/.test(qs.get('next') || '') ? qs.get('next') : null;
-      location.replace(nx || (s.advertiser?.link_required ? 'advertiser-signup.html' : adv ? 'advertiser.html' : 'overview.html'));
-    } catch (e) { out.innerHTML = siweErrorHtml(e); busy = false; }
-  };
-  renderWalletList($('#wallet-list'), run);
-  mountEmail($('#email-slot'), emailCtx(s => location.replace(redirectAfterEmail(s))));
-  const syncNote = ws => { $('#smart-note').hidden = !ws.length; }; syncNote(listWallets()); onWallets(syncNote);
-  $('#sign-btn').onclick = async () => {
-    const ws = listWallets(), w = rememberedWallet() || (ws.length === 1 ? ws[0] : null);
-    if (!ws.length) { $('#out').innerHTML = noWalletHtml(); return; }
-    if (!w) { $('#out').innerHTML = '<div class="note">Choose your wallet from the list on the left.</div>'; return; }
-    run(w);
-  };
-  try { const n = await api('/v1/auth/siwe/nonce'); $('#nn').textContent = 'chain ' + n.chain_id; $('#msg').textContent = `${n.domain} wants you to sign in with your Ethereum account:\n0x…your address\n\n${n.statement}\n\nURI: ${n.uri}\nVersion: ${n.version}\nChain ID: ${n.chain_id}\nNonce: ${n.nonce}`; }
-  catch (e) { $('#msg').textContent = '—'; $('#nn').textContent = 'nonce unavailable'; $('#out').innerHTML = errorBox(e); }
-  $('#lkbtn').onclick = async () => {
-    try { const r = await api('/v1/advertisers/me/link-key', { method: 'POST', body: { api_key: $('#lk').value.trim() } }); $('#lkout').innerHTML = `<div class="note blue mt"><b>Linked</b> advertiser ${esc(r.advertiser_id)}.</div>`; }
-    catch (e) { const m = { api_key_invalid: 'API key invalid.', api_key_linked_elsewhere: 'This key\'s advertiser is linked to another wallet.', wallet_linked_elsewhere: 'This wallet is already linked to another advertiser.', no_session: 'Sign in first.' }; $('#lkout').innerHTML = errorBox(Object.assign(e, { message: m[e.code] || e.message }), false); }
-  };
+  <p class="muted mt" style="font-size:12px">By signing in you agree to the portal terms. <a href="../docs/" style="color:var(--blue)">Read the docs</a>. Or <a href="../demo/" style="color:var(--blue)">try the demo</a>: a chat app whose agent pays Botiny live on testnet.</p>`;
+  r.innerHTML = `<div class="card"><h2 style="margin-top:0">How sign-in works</h2><ol class="sub" style="padding-left:18px;line-height:1.7;margin:0">
+    <li><b>Choose Advertiser or Publisher.</b> Each sign-in opens that one dashboard. One email can use both: sign in again as the other.</li>
+    <li><b>Sign in with email and password.</b> New here? Create an account and confirm the link we email you.</li>
+    <li><b>Connect your wallet once.</b> You sign a free message (no transaction, no gas) to prove it is yours. It is stored against your email.</li>
+    <li><b>Next time</b> we look for that same wallet. Your dashboard always shows the stored wallet's data, even in a browser without a wallet.</li></ol>
+    <p class="muted mt" style="font-size:13px"><b>Used to sign in with a wallet?</b> Wallet sign-in has been replaced. Create an email account, then connect the same wallet: your agents, advertiser account and suggestions come with it.</p></div>`;
+  wireRoleChooser();
+  mountEmail($('#email-slot'), { ...emailCtx(s => afterSignIn(s)), getRole: chosenRole, needRole });
 };
 
 PAGES.overview = async m => {
@@ -227,13 +303,14 @@ PAGES.suggest = async m => {
   <div class="field"><label>Type</label><select name="type"><option value="x402_api">x402 API</option><option value="mcp_server">MCP server</option><option value="agent">agent</option><option value="repo">repo</option><option value="other">other</option></select></div>
   <div class="field"><label>Name</label><input name="name" maxlength="80" required></div><div class="field"><label>Description</label><textarea name="description" maxlength="500"></textarea></div>
   <div class="field"><label>Contact <span class="muted">(email or @handle)</span></label><input name="contact"></div>
-  <div class="field"><label><input type="checkbox" name="claim" style="width:auto" ${SESSION && SESSION.kind !== 'email' ? 'checked' : 'disabled'}> Claim ownership with my signed-in wallet</label><div class="hint">${SESSION ? (SESSION.kind === 'email' ? 'Claiming needs a wallet sign-in.' : short(SESSION.address)) : 'Sign in to claim ownership.'} You'll prove it later via DNS TXT, /.well-known/botiny.json or a repo file.</div></div>
+  <div class="field"><label><input type="checkbox" name="claim" style="width:auto" ${SESSION?.wallet ? 'checked' : 'disabled'}> Claim ownership with my account's wallet</label><div class="hint">${SESSION ? (SESSION.wallet ? short(SESSION.wallet) : 'Connect a wallet to your account to claim ownership.') : 'Sign in to claim ownership.'} You'll prove it later via DNS TXT, /.well-known/botiny.json or a repo file.</div></div>
   <button class="btn">Submit suggestion</button><div id="fout" class="mt"></div>`;
   form.onsubmit = async ev => {
     ev.preventDefault(); clearFieldErrors(form); const f = new FormData(form); const out = $('#fout');
     const body = { url: f.get('url'), type: f.get('type'), name: f.get('name') };
     if (f.get('description')) body.description = f.get('description'); if (f.get('contact')) body.contact = f.get('contact');
     if (SESSION && !f.get('claim')) body.claim_wallet = null;
+    else if (SESSION?.kind === 'email' && SESSION.wallet) body.claim_wallet = SESSION.wallet;   // the stored wallet, never the email principal
     try { out.innerHTML = loading('Submitting…'); const s = await api('/v1/suggestions', { method: 'POST', body }); out.innerHTML = `<div class="note blue">${st(s.state)} ${SUGG_COPY[s.state]?.(s.detail, s) || ''}</div>`; form.reset(); loadList(); }
     catch (e) { out.innerHTML = fieldError(form, e, { claim_wallet: 'claim' }) ? '' : errorBox(e, false); }
   };
@@ -253,9 +330,9 @@ PAGES.agents = async m => {
   if (!needSession(m)) return m.querySelector('[aria-busy]').remove();
   try {
     const r = await api('/v1/agents/me'); m.querySelector('[aria-busy]').remove();
-    if (!r.agents.length) { m.innerHTML += empty('No agents yet', r.wallets.length ? `No requests paid by ${esc(r.wallets.map(short).join(', '))} so far.` : 'You signed in with email, so there are no wallets linked yet. Agents are found by the wallet that pays for their requests: link that wallet (it signs once to prove it is yours) and its agents appear here.', '<a class="btn ghost" href="../docs/quickstart.html">Read the docs</a>'); return; }
+    if (!r.agents.length) { m.innerHTML += empty('No agents yet', r.wallets.length ? `No requests paid by ${esc(r.wallets.map(short).join(', '))} so far.` : 'There is no wallet on your account yet. Agents are found by the wallet that pays for their requests: connect that wallet (it signs once to prove it is yours) and its agents appear here.', '<a class="btn ghost" href="../docs/quickstart.html">Read the docs</a>'); return; }
     m.innerHTML += `<div class="card"><div class="tw"><table><tr><th>Agent</th><th>Paying wallets</th><th>Chains</th><th>Queries 30d</th><th>Spend 30d</th><th>Incentives</th><th>Last seen</th><th>Ban status</th><th></th></tr>${r.agents.map(b => `<tr><td class="m"><b>${esc(agentLabel(b))}</b>${b.agent_id ? '' : '<div class="muted">no X-Agent-Id</div>'}</td><td class="m">${b.paying_wallets.map(short).join('<br>')}</td><td>${esc(b.chains.join(', '))}</td><td>${num(b.queries_30d)}</td><td>${usdc(b.spend_30d_atomic, 3)}</td><td>${usdc(b.incentives_earned_atomic, 3)}</td><td class="m muted">${when(b.last_seen)}</td><td>${st(b.ban.status)}${b.ban.status === 'banned' ? `<div class="muted" style="font-size:12px">${esc(b.ban.reason || b.ban.kind)}${b.ban.appeal ? ' · appeal ' + esc(b.ban.appeal.status || 'open') : ` · <a href="#" data-appeal="${esc(agentPath(b))}" style="color:var(--blue)">appeal</a>`}</div>` : ''}</td><td><a class="btn ghost sm" href="agent-detail.html?agent=${encodeURIComponent(agentPath(b))}">Open</a></td></tr>`).join('')}</table></div></div>
-    <div class="note blue mt"><b>Wallets:</b> ${esc(r.wallets.join(', '))}. Linking another wallet needs a fresh SIWE signed by that wallet (resource botiny:link:${esc(r.address)}).</div>`;
+    <div class="note blue mt"><b>Wallet${r.wallets.length > 1 ? 's' : ''}:</b> ${esc(r.wallets.join(', '))}. Data is read for the wallet stored on your account${r.wallets.length > 1 ? ' (and wallets linked to it before)' : ''}, not for the wallet connected in your browser.</div>`;
     m.querySelectorAll('[data-appeal]').forEach(a => a.onclick = async ev => { ev.preventDefault(); const msg = prompt('Appeal message (10–2000 chars)'); if (!msg) return; try { await api(`/v1/agents/${encodeURIComponent(a.dataset.appeal)}/appeal`, { method: 'POST', body: { message: msg } }); a.outerHTML = 'appeal open'; } catch (e) { alert(e.message + (e.code ? ` (${e.code})` : '')); } });
   } catch (e) { m.querySelector('[aria-busy]')?.remove(); m.innerHTML += errorBox(e); }
 };
@@ -452,13 +529,8 @@ PAGES['advertiser-signup'] = async m => {
   const su = await api('/v1/advertisers/signup').catch(e => { m.querySelector('[aria-busy]')?.remove(); m.innerHTML += errorBox(e); return null; });
   if (!su) return;
   m.querySelector('[aria-busy]').remove();
-  if (!SESSION) {   // step 1: same wallet sign-in path as signin.html (EIP-6963 discovery, SIWE, advertiser role)
-    m.innerHTML += stepBar(1, SU_STEPS) + '<div class="card" style="max-width:560px"><h2>Step 1 · Sign in or create an account</h2><p class="sub">Use a wallet (sign a free EIP-4361 message: no transaction, no gas) or an email account. This becomes your advertiser account.</p><div id="wallet-list" class="mb"></div><div id="s1out"></div>' + EMAIL_SLOT + '</div>';
-    renderWalletList($('#wallet-list'), async w => {
-      const out = $('#s1out'); out.innerHTML = loading('Waiting for ' + esc(w.name) + '…');
-      try { await siweLogin(w, { advertiser: true }); out.innerHTML = loading('Signed in…'); location.reload(); } catch (e) { out.innerHTML = siweErrorHtml(e); }
-    });
-    mountEmail($('#email-slot'), emailCtx(() => location.reload()), { startedFrom: 'advertiser-signup.html' });
+  if (!SESSION) {   // step 1: email sign-in as Advertiser (wallet sign-in is retired)
+    m.innerHTML += stepBar(1, SU_STEPS) + '<div class="card" style="max-width:560px"><h2>Step 1 · Sign in or create an account</h2><p class="sub">Use your email. Choose <b>Advertiser</b> on the sign-in page; that opens your advertiser dashboard and this sign-up.</p><a class="btn" href="signin.html?next=advertiser-signup.html">Sign in or create an account</a></div>';
     return;
   }
   if (!SESSION.advertiser_id && SESSION.kind === 'email') {   // email account: tick-box ToS, no wallet, no signature
@@ -548,13 +620,15 @@ PAGES.advertiser = async m => {
     const link = takeEmailLink();   // #verify= / #reset= from the emailed link (stripped from the URL at once)
     if (link) {
       const l = $('#signin-copy') || $('.auth .l > div:last-of-type'), r = $('#signin-preview') || $('.auth .r > div:last-of-type');
-      renderEmailLink(l, r, link, emailCtx(s => location.replace(redirectAfterEmail(s)))); return;
+      renderEmailLink(l, r, link, { ...emailCtx(s => afterSignIn(s)), roleHtml: roleChooser, getRole: chosenRole, needRole, wireRole: wireRoleChooser }); return;
     }
     try { await loadSession(); } catch (e) { console.error(e); }
-    if (SESSION) { location.replace('overview.html'); return; }
+    if (SESSION) { location.replace(homeFor(SESSION)); return; }
     return PAGES.signin().catch(e => console.error(e));
   }
   const m = main();
   try { await loadSession(); } catch (e) { m.innerHTML = errorBox(e); return; }
+  if (!roleGuard(m)) return;
   try { await PAGES[PAGE]?.(m); } catch (e) { console.error(e); m.innerHTML += errorBox(e); }
+  walletBanner(m).catch(e => console.error(e));
 })();

@@ -28,6 +28,19 @@ export const COOKIE = "botiny_session";
 export const EMAIL_PREFIX = "email:";
 export const isEmailPrincipal = (a: string) => a.startsWith(EMAIL_PREFIX);
 export const ROLES = ["agent_owner", "advertiser"] as const;
+/** Email sign-in picks exactly ONE role per session. User-facing name of 'agent_owner' is "Publisher" (the person who runs agents /
+ *  apps that pay for queries and show results); the stored role string stays 'agent_owner' so existing sessions and data keep working. */
+export const PUBLISHER_ROLE = "agent_owner";
+export const ROLE_LABEL: Record<string, string> = { agent_owner: "publisher", advertiser: "advertiser" };
+export function signInRole(raw: unknown): "agent_owner" | "advertiser" {
+  const r = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (r === "advertiser") return "advertiser";
+  if (r === "publisher" || r === "agent_owner") return "agent_owner";
+  throw err(400, "choose how you are signing in: advertiser or publisher", "role_required", "role");
+}
+/** Wallet (SIWE) sign-in was retired in BE-17: sign-in is email only and a wallet is linked to the email account instead.
+ *  WALLET_SIGNIN=legacy re-enables the old endpoint (used by the older test suites that exercise wallet-session scoping). */
+export const walletSignInEnabled = () => process.env.WALLET_SIGNIN === "legacy";
 const TESTNET_IDS = new Set(CHAINS.filter(c => c.testnet && c.enabled).map(c => c.chainId));   // mainnet hard-disabled
 export const SIWE_STATEMENT = "Sign in to Botiny (testnet). This request will not trigger a blockchain transaction or cost any gas.";
 
@@ -103,7 +116,7 @@ export function requireSession(role?: string): express.RequestHandler {
       const s = await sessionOf(req);
       if (!s) return res.status(401).json({ error: "sign-in required (email or wallet session)", code: "no_session" });
       if (s.via === "cookie" && req.method !== "GET" && !req.get("X-Botiny-Client")) return res.status(403).json({ error: "X-Botiny-Client header required for cookie-authenticated writes", code: "csrf" });
-      if (role && !s.roles.includes(role)) return res.status(403).json({ error: `role ${role} required`, code: "role_required" });
+      if (role && !s.roles.includes(role)) return res.status(403).json({ error: `you are signed in as ${s.roles.map(x => ROLE_LABEL[x] ?? x).join(" + ")}; sign out and sign in as ${ROLE_LABEL[role] ?? role} to use this`, code: "wrong_role", role_needed: ROLE_LABEL[role] ?? role });
       res.locals.session = s; next();
     } catch (e) { fail(res, e); }
   };
@@ -129,9 +142,54 @@ async function linkKey(address: string, apiKey: unknown) {
   if (!byAdv) { await q("INSERT INTO advertiser_wallets(address, advertiser_id) VALUES ($1,$2)", [address, a.advertiser_id]); await audit("wallet:" + address, "advertiser_wallet_link", { advertiser_id: a.advertiser_id, address }); }
   return a.advertiser_id as string;
 }
-async function ownedWallets(address: string) {
-  // an email principal is not a wallet: only the wallets it has linked (each proven by that wallet's own SIWE signature)
-  return [...(isEmailPrincipal(address) ? [] : [address]), ...(await q("SELECT wallet FROM agent_owner_wallets WHERE owner_address=$1 ORDER BY linked_at", [address])).map(r => r.wallet)];
+/** The one wallet stored against an email account (lowercase 0x), or null. */
+export async function accountWallet(address: string): Promise<string | null> {
+  if (!isEmailPrincipal(address)) return null;
+  return (await q("SELECT wallet FROM portal_accounts WHERE account_id=$1", [address.slice(EMAIL_PREFIX.length)]))[0]?.wallet ?? null;
+}
+/** Wallets whose data a session may read. Wallet principal: itself + its linked wallets. Email principal: the account's stored
+ *  wallet (proven by a SIWE signature), plus extra wallets linked earlier either to the email principal or, for a former
+ *  wallet-only account adopted by linking its wallet, to that wallet. Never the wallet that happens to be connected in a browser. */
+export async function ownedWallets(address: string) {
+  const own = isEmailPrincipal(address) ? await accountWallet(address) : address;
+  const owners = [address, ...(own && own !== address ? [own] : [])];
+  const extra = (await q("SELECT wallet FROM agent_owner_wallets WHERE owner_address = ANY($1) ORDER BY linked_at", [owners])).map(r => r.wallet as string);
+  return [...new Set([...(own ? [own] : []), ...extra])];
+}
+export const ACCOUNT_RESOURCE = "botiny:account:";
+/** Store a SIWE-proven wallet against an email account. One wallet per account; a different wallet is refused, never swapped.
+ *  A former wallet-only account is adopted here: its data is keyed by the wallet (payer requests, earnings, extra linked
+ *  wallets, suggestions), and its advertiser (advertiser_wallets) moves onto the email account if the account has none. */
+export async function linkAccountWallet(accountId: string, wallet: string, message: string, signature: string) {
+  const c = await pool.connect();
+  try {
+    await c.query("BEGIN");
+    const a = (await c.query("SELECT account_id, wallet, advertiser_id, email_verified_at FROM portal_accounts WHERE account_id=$1 FOR UPDATE", [accountId])).rows[0];
+    if (!a) throw err(404, "account not found", "not_found");
+    if (!a.email_verified_at) throw err(403, "confirm your email first", "email_unverified");
+    if (a.wallet === wallet) { await c.query("ROLLBACK"); return { wallet, created: false, unchanged: true, advertiser_id: a.advertiser_id ?? null, adopted: null }; }
+    if (a.wallet) throw Object.assign(err(409, "this account already has wallet " + a.wallet + "; it was not changed", "wallet_already_set"), {});
+    if ((await c.query("SELECT 1 FROM portal_accounts WHERE wallet=$1 AND account_id<>$2", [wallet, accountId])).rowCount) throw err(409, "this wallet belongs to another Botiny account", "wallet_linked_elsewhere");
+    const extraOf = (await c.query("SELECT owner_address FROM agent_owner_wallets WHERE wallet=$1", [wallet])).rows[0]?.owner_address as string | undefined;
+    if (extraOf && isEmailPrincipal(extraOf) && extraOf !== EMAIL_PREFIX + accountId) throw err(409, "this wallet belongs to another Botiny account", "wallet_linked_elsewhere");
+    const legacyAdv = (await c.query("SELECT advertiser_id FROM advertiser_wallets WHERE address=$1", [wallet])).rows[0]?.advertiser_id as string | undefined;
+    let adoptedAdv: string | null = null;
+    if (legacyAdv && legacyAdv !== a.advertiser_id) {
+      if (a.advertiser_id) throw err(409, "this wallet owns advertiser " + legacyAdv + " but your account already has advertiser " + a.advertiser_id + "; use another email account for it", "advertiser_conflict");
+      if ((await c.query("SELECT 1 FROM portal_accounts WHERE advertiser_id=$1", [legacyAdv])).rowCount) throw err(409, "that advertiser already belongs to another Botiny account", "advertiser_linked_elsewhere");
+      await c.query("UPDATE portal_accounts SET advertiser_id=$2 WHERE account_id=$1", [accountId, legacyAdv]); adoptedAdv = legacyAdv;
+    }
+    await c.query("UPDATE portal_accounts SET wallet=$2, wallet_linked_at=now(), wallet_link_message=$3, wallet_link_signature=$4 WHERE account_id=$1", [accountId, wallet, message.slice(0, 4000), signature.slice(0, 16_400)]);
+    await c.query("COMMIT");
+    const extra = (await q("SELECT wallet FROM agent_owner_wallets WHERE owner_address=$1", [wallet])).map(r => r.wallet as string);
+    await audit(EMAIL_PREFIX + accountId, "account_wallet_link", { account_id: accountId, wallet, adopted_advertiser: adoptedAdv, adopted_linked_wallets: extra.length });
+    return { wallet, created: true, unchanged: false, advertiser_id: adoptedAdv ?? a.advertiser_id ?? null,
+      adopted: adoptedAdv || extra.length ? { advertiser_id: adoptedAdv, linked_wallets: extra } : null };
+  } catch (e: any) {
+    await c.query("ROLLBACK").catch(() => {});
+    if (e?.code === "23505") throw err(409, "this wallet belongs to another Botiny account", "wallet_linked_elsewhere");
+    throw e;
+  } finally { c.release(); }
 }
 export function cookieFor(req: express.Request, token: string, maxAgeMs: number) {
   const secure = (process.env.PUBLIC_BASE_URL ?? "").startsWith("https://") || req.secure;
@@ -199,7 +257,7 @@ async function suggestionView(s: any, owner: boolean) {
 }
 export async function createSuggestion(body: any, submitter: string | null, ip: string) {
   const v = validateSuggestion(body);
-  const claim_wallet = v.claim_wallet ?? (body?.claim_wallet === undefined && submitter ? submitter : null);
+  const claim_wallet = v.claim_wallet ?? (body?.claim_wallet === undefined && submitter && !isEmailPrincipal(submitter) ? submitter : null);   // an email principal is not a wallet
   const id = "sug_" + randomUUID().replace(/-/g, "").slice(0, 20);
   // duplicate detection: existing (non-superseded) listing at the same URL, or an open suggestion for it
   const dupItem = (await q(`SELECT i.published_listing_id FROM crawl_item_keys k JOIN crawl_items i USING (item_id) WHERE k.key=$1 AND i.published_listing_id IS NOT NULL LIMIT 1`, ["url:" + v.norm]))[0];
@@ -318,6 +376,7 @@ export function portalRouter() {
       resources: ROLES.map(x => `botiny:role:${x}`), allowed_chain_ids: [...TESTNET_IDS] });
   }));
   r.post("/v1/auth/siwe/verify", h(async (req, res) => {
+    if (!walletSignInEnabled()) throw err(410, "wallet sign-in has been replaced by email sign-in: sign in with your email, then connect your wallet to the account", "wallet_signin_retired");
     try { rateLimit("verify:" + clientIp(req), 20, 60_000); } catch (e) { return limited(res, e); }
     const v = await verifySiwe(req, req.body?.message, req.body?.signature, "signin");
     const asked = v.resources.map((x: string) => /^botiny:role:(agent_owner|advertiser)$/.exec(x)?.[1]).filter(Boolean) as string[];
@@ -335,14 +394,27 @@ export function portalRouter() {
   r.get("/v1/auth/session", requireSession(), h(async (_req, res) => {
     const s: Session = res.locals.session;
     const adv = await advertiserOfWallet(s.address), email = isEmailPrincipal(s.address);
-    const acct = email ? (await q("SELECT email FROM portal_accounts WHERE account_id=$1", [s.address.slice(EMAIL_PREFIX.length)]))[0] : null;
-    res.json({ kind: email ? "email" : "wallet", address: s.address, ...(email ? { email: acct?.email ?? null } : {}), roles: s.roles, chain_id: s.chain_id, expires_at: s.expires_at, advertiser_id: adv,
+    const acct = email ? (await q("SELECT email, wallet, wallet_linked_at FROM portal_accounts WHERE account_id=$1", [s.address.slice(EMAIL_PREFIX.length)]))[0] : null;
+    const role = s.roles.length === 1 ? s.roles[0] : null;   // email sessions carry exactly one chosen role
+    res.json({ kind: email ? "email" : "wallet", address: s.address, ...(email ? { email: acct?.email ?? null, wallet: acct?.wallet ?? null, wallet_linked_at: acct?.wallet_linked_at ?? null } : { wallet: s.address }),
+      role, role_label: role ? ROLE_LABEL[role] : null, roles: s.roles, chain_id: s.chain_id, expires_at: s.expires_at, advertiser_id: adv,
       advertiser_self_serve: !!adv && !!(await q("SELECT 1 FROM advertisers WHERE advertiser_id=$1 AND created_via='self_serve'", [adv]))[0],
       linked_wallets: (await ownedWallets(s.address)).filter(w => w !== s.address) });
   }));
   r.post("/v1/auth/logout", requireSession(), h(async (req, res) => {
     await q("UPDATE portal_sessions SET revoked_at=now() WHERE token_hash=$1", [res.locals.session.token_hash]);
     res.set("Set-Cookie", cookieFor(req, "", 0)).json({ ok: true });
+  }));
+  // --- email account: the one stored wallet (BE-17) ---
+  r.post("/v1/account/wallet", requireSession(), h(async (req, res) => {
+    const s: Session = res.locals.session;
+    if (!isEmailPrincipal(s.address)) throw err(400, "only email accounts store a wallet", "email_session_required");
+    try { rateLimit("acctwallet:" + s.address, 10, 10 * 60_000); } catch (e) { return limited(res, e); }
+    const acc = s.address.slice(EMAIL_PREFIX.length);
+    const v = await verifySiwe(req, req.body?.message, req.body?.signature, "account:" + acc);
+    if (!v.resources.includes(ACCOUNT_RESOURCE + acc)) throw err(400, "the signed message must include the resource " + ACCOUNT_RESOURCE + acc, "link_resource_missing");
+    const out = await linkAccountWallet(acc, v.address, String(req.body.message), String(req.body.signature));
+    res.status(out.created ? 201 : 200).json(out);
   }));
   r.post("/v1/advertisers/me/link-key", requireSession(), h(async (req, res) => {
     const s: Session = res.locals.session;
@@ -362,7 +434,7 @@ export function portalRouter() {
     res.status(201).json(await suggestionView(row, true));
   }));
   r.get("/v1/suggestions", requireSession(), h(async (req, res) => {
-    const s: Session = res.locals.session; const p: any[] = [s.address]; let w = "submitter_address=$1";
+    const s: Session = res.locals.session; const p: any[] = [[s.address, ...((await accountWallet(s.address)) ? [await accountWallet(s.address)] : [])]]; let w = "submitter_address = ANY($1)";
     if (typeof req.query.state === "string" && req.query.state) { if (!SUGGESTION_STATES.includes(req.query.state as any)) throw err(400, "unknown state", "validation", "state"); p.push(req.query.state); w += ` AND state=$${p.length}`; }
     const cur = decCursor(req.query.cursor); if (cur) { p.push(cur.t, cur.id); w += ` AND (created_at, suggestion_id) < ($${p.length - 1}::timestamptz, $${p.length})`; }
     const limit = Math.min(Math.max(Number(req.query.limit) || 25, 1), 100);
@@ -373,7 +445,8 @@ export function portalRouter() {
     const row = (await q("SELECT * FROM listing_suggestions WHERE suggestion_id=$1", [req.params.id]))[0];
     if (!row) return res.status(404).json({ error: "not found" });
     const s = await sessionOf(req);
-    res.json(await suggestionView(row, !!s && (s.address === row.submitter_address || s.address === row.claim_wallet)));
+    const sw = s ? await accountWallet(s.address) : null;
+    res.json(await suggestionView(row, !!s && [s.address, sw].some(x => x && (x === row.submitter_address || x === row.claim_wallet))));
   }));
   r.post("/v1/suggestions/:id/claim", requireSession(), h(async (req, res) => {
     const sess: Session = res.locals.session;
@@ -381,7 +454,7 @@ export function portalRouter() {
     const s = (await q("SELECT * FROM listing_suggestions WHERE suggestion_id=$1", [req.params.id]))[0];
     if (!s) return res.status(404).json({ error: "not found" });
     if (!s.claim_wallet || !s.claim) throw err(409, "suggestion has no claim_wallet", "no_claim_wallet");
-    if (sess.address !== s.claim_wallet) throw err(403, "sign in with the claim_wallet to claim", "wrong_wallet");
+    if (sess.address !== s.claim_wallet && (await accountWallet(sess.address)) !== s.claim_wallet) throw err(403, "sign in to the account whose wallet is the claim_wallet to claim", "wrong_wallet");
     const method = String(req.body?.method ?? ""); if (!["dns_txt", "well_known", "repo_file"].includes(method)) throw err(400, "method must be dns_txt|well_known|repo_file", "validation", "method");
     const sigOk = await verifyWalletSignature({ address: s.claim_wallet, message: claimChallenge(s), signature: String(req.body?.signature ?? "") });
     if (!sigOk) throw err(401, "signature over the claim challenge does not match claim_wallet", "bad_signature");
@@ -395,7 +468,7 @@ export function portalRouter() {
   }));
 
   // --- agent owner ---
-  r.get("/v1/agents/me", requireSession(), h(async (_req, res) => {
+  r.get("/v1/agents/me", requireSession(PUBLISHER_ROLE), h(async (_req, res) => {
     const s: Session = res.locals.session; const W = await ownedWallets(s.address);
     const agents = await q(`SELECT r.agent_id, array_agg(DISTINCT lower(r.payer)) paying_wallets, array_agg(DISTINCT r.payment_network) FILTER (WHERE r.payment_network IS NOT NULL) chains,
         count(*) FILTER (WHERE r.received_at > now() - interval '30 days')::int queries_30d,
@@ -416,8 +489,9 @@ export function portalRouter() {
           COUNT(l.*) FILTER (WHERE l.kind='query_debit')::int credit_queries, MAX(l.created_at) FILTER (WHERE l.kind='query_debit') last_query_at
         FROM search_credit_accounts a LEFT JOIN search_credit_ledger l USING (wallet) WHERE a.wallet = ANY($1) GROUP BY 1 ORDER BY 1`, [W]) });
   }));
-  r.post("/v1/agents/me/wallets", requireSession(), h(async (req, res) => {
+  r.post("/v1/agents/me/wallets", requireSession(PUBLISHER_ROLE), h(async (req, res) => {
     const s: Session = res.locals.session;
+    if (isEmailPrincipal(s.address)) throw err(409, "an email account stores one wallet: connect it with POST /v1/account/wallet", "one_wallet_per_account");
     const v = await verifySiwe(req, req.body?.siwe_message, req.body?.signature, "link:" + s.address);
     if (!v.resources.includes(`botiny:link:${s.address}`)) throw err(400, `SIWE resources must include botiny:link:${s.address}`, "link_resource_missing");
     if (v.address === s.address) throw err(400, "that is the signed-in wallet");
@@ -426,7 +500,7 @@ export function portalRouter() {
     if (!cur) await q("INSERT INTO agent_owner_wallets(wallet, owner_address) VALUES ($1,$2)", [v.address, s.address]);
     res.status(cur ? 200 : 201).json({ owner: s.address, wallet: v.address, wallets: await ownedWallets(s.address) });
   }));
-  r.get("/v1/agents/me/:agent_id/stats", requireSession(), h(async (req, res) => {
+  r.get("/v1/agents/me/:agent_id/stats", requireSession(PUBLISHER_ROLE), h(async (req, res) => {
     const s: Session = res.locals.session, W = await ownedWallets(s.address), agent = String(req.params.agent_id);
     const range = String(req.query.range ?? "30d"); const R = RANGES[range]; if (!R) throw err(400, "range must be 24h|7d|30d", "validation", "range");
     await assertOwnsAgent(agent, W);
@@ -457,7 +531,7 @@ export function portalRouter() {
       clicks: { links: tot.links, total: tot.clicks, ctr_pct: tot.links ? Math.round(10000 * ranks.reduce((a, x) => a + x.ctr_pct * x.links / 100, 0) / tot.links) / 100 : 0, by_rank: ranks },
       earnings: { ...(await earningsFor(wallets)), frozen: ban.status === "banned" }, ban });
   }));
-  r.get("/v1/agents/me/:agent_id/requests", requireSession(), h(async (req, res) => {
+  r.get("/v1/agents/me/:agent_id/requests", requireSession(PUBLISHER_ROLE), h(async (req, res) => {
     const s: Session = res.locals.session, W = await ownedWallets(s.address), agent = String(req.params.agent_id);
     await assertOwnsAgent(agent, W);
     const p: any[] = agent === NONE ? [W] : [W, agent]; let w = `lower(r.payer)=ANY($1) AND ${agentFilter(agent, 2)}`;
@@ -485,7 +559,7 @@ export function portalRouter() {
     }
     res.json({ agent_id: agent === NONE ? null : agent, requests: items, next_cursor: next });
   }));
-  r.post("/v1/agents/:agent_id/appeal", requireSession(), h(async (req, res) => {
+  r.post("/v1/agents/:agent_id/appeal", requireSession(PUBLISHER_ROLE), h(async (req, res) => {
     const s: Session = res.locals.session, W = await ownedWallets(s.address), agent = String(req.params.agent_id);
     const msg = String(req.body?.message ?? "").trim(); if (msg.length < 10 || msg.length > 2000) throw err(400, "message 10..2000 chars", "validation", "message");
     await assertOwnsAgent(agent, W);

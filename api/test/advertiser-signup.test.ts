@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 process.env.DASHBOARD_PASSWORD = "Test-Pass-0123456789";
 delete process.env.PUBLIC_BASE_URL;
+process.env.WALLET_SIGNIN = "legacy";   // these suites exercise wallet-session scoping kept for legacy sessions (wallet sign-in is retired by default, BE-17)
 process.env.SELF_SERVE_SIGNUP_WALLET = "50"; process.env.SELF_SERVE_LISTING_WALLET = "50";
 import { createApp } from "../src/app";
 import { pool } from "../src/db";
