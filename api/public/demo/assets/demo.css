@@ -64,3 +64,60 @@ footer.build a{color:inherit}
 hr.nomatch{border:0;border-top:2px solid var(--red);margin:0;height:0}
 .paymeta{margin-top:6px;font:500 11px "JetBrains Mono",monospace;color:#9ca3af}
 .paymeta a{color:#9ca3af}
+/* BE-16: demo integration theme. The demo chat is a third-party app ("Botiny Demo Chat Co.") that integrates Botiny,
+   so its chrome uses a dark aubergine/teal palette instead of the core app's light grey + blue + four-colour stripe.
+   Result cards (.card, .card.ad, .ad-label, .pill.mute, .pill.g, .paymeta) keep their existing rules above, unchanged. */
+body.chat-app{--d-bg:#17112A;--d-bg2:#1E1736;--d-panel:#241C40;--d-panel2:#2C2349;--d-line:#3A3060;--d-line2:#4A3F75;--d-text:#ECE8F6;--d-sub:#C2BADB;--d-mute:#9C93BC;--d-accent:#2DD4BF;--d-accent-ink:#0B2B27;--d-accent-soft:#2dd4bf22}
+body.chat-app{color:var(--d-text);background:var(--d-bg)}
+body.chat-app a{color:var(--d-accent)}
+body.chat-app .stripe{height:4px;background:linear-gradient(90deg,#2DD4BF 0%,#8B5CF6 55%,#F0ABFC 100%)}
+body.chat-app .stripe i{background:transparent!important}
+body.chat-app header{background:var(--d-panel);border-bottom:1px solid var(--d-line);color:var(--d-text)}
+body.chat-app header nav a{color:var(--d-sub)}
+body.chat-app .brand small{color:var(--d-mute)}
+body.chat-app header .pill{background:var(--d-accent-soft);color:var(--d-accent)}
+body.chat-app header .pill.y{background:#f0abfc26;color:#F0ABFC}
+body.chat-app .bar{background:var(--d-bg2);border-bottom:1px solid var(--d-line)}
+body.chat-app .bar b{color:var(--d-sub)!important}
+body.chat-app .models button,body.chat-app .ghost{border-color:var(--d-line2);background:var(--d-panel);color:var(--d-sub)}
+body.chat-app .models button.on{border-color:var(--d-accent);background:var(--d-accent-soft);color:var(--d-accent)}
+body.chat-app .models button small{color:var(--d-mute)}
+body.chat-app .log{background:var(--d-bg)}
+body.chat-app .msg.u{background:#6D28D9;color:#fff}
+body.chat-app .msg.a{background:var(--d-panel);border-color:var(--d-line);color:var(--d-text)}
+body.chat-app .msg.a .who{color:var(--d-accent)}
+body.chat-app .msg.a code{background:var(--d-panel2);padding:0 4px;border-radius:4px}
+body.chat-app .msg.note{background:#f0abfc1f;border-color:#C084FC;color:#F0ABFC}
+body.chat-app .tool{border-top-color:var(--d-line2)}
+body.chat-app .tool .h{color:var(--d-sub)}
+body.chat-app .sugg button{border-color:var(--d-line2);background:var(--d-panel);color:var(--d-sub)}
+body.chat-app .sugg button:hover{border-color:var(--d-accent);color:var(--d-accent)}
+body.chat-app .compose{background:var(--d-bg2);border-top-color:var(--d-line)}
+body.chat-app .compose textarea{background:var(--d-panel);border-color:var(--d-line2);color:var(--d-text)}
+body.chat-app .compose textarea::placeholder{color:var(--d-mute)}
+body.chat-app .compose textarea:focus{outline:2px solid #2dd4bf55;border-color:var(--d-accent)}
+body.chat-app .btn{background:var(--d-accent);color:var(--d-accent-ink)}
+body.chat-app .side{background:var(--d-panel);border-left-color:var(--d-line);color:var(--d-text)}
+body.chat-app .side .sub,body.chat-app .status{color:var(--d-mute)}
+body.chat-app .kpi{background:var(--d-bg2);border-color:var(--d-line)}body.chat-app .kpi span,body.chat-app .kpi small{color:var(--d-mute)}
+body.chat-app .kpi.p b{color:#A78BFA}
+body.chat-app .lbl{color:var(--d-mute)}
+body.chat-app .row span:first-child{color:var(--d-sub)}
+body.chat-app .ev{background:var(--d-bg2);border-color:var(--d-line)}
+body.chat-app .ev .t::before{border-left-color:var(--d-mute)}
+body.chat-app .ev .t:focus-visible{outline-color:var(--d-accent)}
+body.chat-app .ev q{color:var(--d-text)}
+body.chat-app .empty{color:var(--d-mute);border-color:var(--d-line2)}
+body.chat-app .typing i{background:var(--d-mute)}
+body.chat-app .side .pill{background:#a78bfa26;color:#C4B5FD}
+body.chat-app .side .pill.y{background:#ffc83d2e;color:#FFD873}
+body.chat-app .side .pill.g{background:#22b57333;color:#6EE7B7}
+body.chat-app .side .pill.r{background:#ff4d3d2e;color:#FFA198}
+body.chat-app footer.build{background:var(--d-bg);color:var(--d-mute)}
+@media (max-width:900px){body.chat-app .side{border-top-color:var(--d-line)}}
+/* Result cards sit on the dark chat surface: pin their own light styling so they look exactly as before. */
+body.chat-app .card{background:#F5F6F8;color:#111418}
+body.chat-app .card p{color:#4A5160}
+body.chat-app .card .k{color:#6B7280}
+body.chat-app .card .pill.mute{background:#e5e7eb;color:#6B7280}
+body.chat-app .card .pill.g{background:#22b57322;color:#137a4b}
