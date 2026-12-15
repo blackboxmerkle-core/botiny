@@ -24,19 +24,21 @@ async function paidQueries(payer: string, k: number) {
 async function withWallet(ctx: BrowserContext, acct: ReturnType<typeof privateKeyToAccount> | null, connected = false) {
   if (!acct) return;
   await ctx.exposeBinding("__botinyTestSign", async (_s, hex: string) => acct.signMessage({ message: { raw: hex as `0x${string}` } }));
-  await ctx.addInitScript(({ address, connected }) => {
-    let on = connected;
-    const provider = { request: async ({ method, params }: any) => {
+  // Injected as a plain string: tsx/esbuild rewrites functions with a __name() helper that does not exist in the page,
+  // which silently killed the earlier function-based init script (the page then correctly said "No wallet detected").
+  await ctx.addInitScript(`(() => {
+    let on = sessionStorage.getItem("__tw_on") === "1" || ${connected ? "true" : "false"}; const address = ${JSON.stringify(acct.address)};
+    const provider = { request: async ({ method, params }) => {
       if (method === "eth_accounts") return on ? [address] : [];
-      if (method === "eth_requestAccounts") { on = true; return [address]; }
+      if (method === "eth_requestAccounts") { on = true; sessionStorage.setItem("__tw_on", "1"); return [address]; }   // a real wallet keeps the site permission across page loads
       if (method === "eth_chainId") return "0x14a34";
-      if (method === "personal_sign") return (window as any).__botinyTestSign(params[0]);
+      if (method === "personal_sign") return window.__botinyTestSign(params[0]);
       throw Object.assign(new Error("unsupported " + method), { code: 4200 });
     }, on() {}, removeListener() {} };
     const info = { uuid: "test-wallet-1", name: "Test Wallet", icon: "", rdns: "dev.botiny.testwallet" };
     const announce = () => window.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail: Object.freeze({ info, provider }) }));
     window.addEventListener("eip6963:requestProvider", announce); announce();
-  }, { address: acct.address, connected });
+  })();`);
 }
 async function signIn(page: Page, email: string, role: "advertiser" | "publisher" | null) {
   await page.goto(BASE + "/portal/signin.html"); await page.waitForSelector("#em-form");
@@ -56,30 +58,35 @@ const shot = (page: Page, name: string) => page.screenshot({ path: `${OUT}/email
   await page.goto(BASE + "/portal/signin.html"); await page.waitForSelector("#em-form"); await shot(page, "01-signin");
   await signIn(page, "ana@example.com", null); await page.waitForSelector("#role-err"); await shot(page, "02-role-required"); await ctx.close();
 
-  // 2. first sign-in as Publisher: no wallet yet -> connect step -> sign -> dashboard with the wallet's data
+  // 2. first sign-in as Publisher: no wallet yet -> connect step (03) -> sign -> dashboard with the stored wallet's data (04)
   ({ ctx, page } = await mk(W1));
   await signIn(page, "ana@example.com", "publisher"); await page.waitForSelector("#connect-wallet [data-wallet-id]"); await shot(page, "03-connect-wallet");
-  await page.click("#connect-wallet [data-wallet-id]"); await page.waitForURL(/overview\.html/, { timeout: 15000 }); await page.waitForSelector("[data-wallet-state]"); await page.waitForTimeout(600);
-  await shot(page, "04-publisher-dashboard-connected"); await ctx.close();
+  await page.click("#connect-wallet [data-wallet-id]"); await page.waitForURL(/overview\.html/, { timeout: 15000 }); await page.waitForSelector("[data-wallet-state]"); await page.waitForTimeout(800);
+  await shot(page, "04-dashboard-stored-wallet-data"); await ctx.close();
 
-  // 3. later sign-in, same wallet app (not yet exposing the account): the page asks it to connect, finds the stored wallet, opens the dashboard
+  // 3. later sign-in in a fresh browser whose wallet app has not exposed the account yet: the page asks it to connect, finds the stored wallet (05)
   ({ ctx, page } = await mk(W1));
-  await signIn(page, "ana@example.com", "publisher"); await page.waitForURL(/overview\.html/, { timeout: 15000 }); await page.waitForSelector("[data-wallet-state]"); await page.waitForTimeout(600);
-  await page.goto(BASE + "/portal/agents.html"); await page.waitForSelector("[data-wallet-state]"); await page.waitForTimeout(600); await shot(page, "05-reconnect-agents"); await ctx.close();
+  await signIn(page, "ana@example.com", "publisher"); await page.waitForURL(/overview\.html/, { timeout: 15000 }); await page.waitForSelector("[data-wallet-state=match]"); await page.waitForTimeout(800);
+  await shot(page, "05-later-signin-wallet-reconnected"); await ctx.close();
 
-  // 4. later sign-in with a DIFFERENT wallet connected: said plainly, stored wallet unchanged, dashboard still for the stored wallet
+  // 4. later sign-in with a DIFFERENT wallet connected (06): said plainly, stored wallet unchanged, dashboard still for the stored wallet
   ({ ctx, page } = await mk(W2, true));
-  await signIn(page, "ana@example.com", "publisher"); await page.waitForSelector("[data-wallet-state=mismatch]"); await shot(page, "06-wrong-wallet-at-signin");
-  await page.click("#go-dash"); await page.waitForURL(/overview\.html/); await page.waitForSelector("[data-wallet-state=mismatch]"); await page.waitForTimeout(600); await shot(page, "07-wrong-wallet-dashboard"); await ctx.close();
+  await signIn(page, "ana@example.com", "publisher"); await page.waitForSelector("[data-wallet-state=mismatch]"); await shot(page, "06a-wrong-wallet-at-signin");
+  await page.click("#go-dash"); await page.waitForURL(/overview\.html/); await page.waitForSelector("[data-wallet-state=mismatch]"); await page.waitForTimeout(800); await shot(page, "06-wrong-wallet-dashboard"); await ctx.close();
+  const stored = (await pool.query("SELECT wallet FROM portal_accounts WHERE email_norm='ana@example.com'")).rows[0].wallet;
+  if (stored !== W1.address.toLowerCase()) throw new Error("stored wallet changed!");
 
-  // 5. browser without a wallet extension: dashboard from the stored wallet, labelled "not connected in this browser"
+  // 5. browser without a wallet extension: dashboard from the stored wallet, labelled "not connected in this browser" (07)
   ({ ctx, page } = await mk(null));
-  await signIn(page, "ana@example.com", "publisher"); await page.waitForURL(/overview\.html/, { timeout: 15000 }); await page.waitForSelector("[data-wallet-state]"); await page.waitForTimeout(600); await shot(page, "08-no-extension-dashboard");
+  await signIn(page, "ana@example.com", "publisher"); await page.waitForURL(/overview\.html/, { timeout: 15000 }); await page.waitForSelector("[data-wallet-state]"); await page.waitForTimeout(800); await shot(page, "07-no-extension-dashboard");
 
-  // 6. same email signed in as Advertiser: advertiser sign-up, and the publisher pages say they are for the other role
+  // 6. same email as Advertiser (08): its own dashboard; the publisher pages say they are for the other role (08c)
+  await pool.query("INSERT INTO advertisers(advertiser_id,name,api_key_hash,created_via) VALUES ('adv:shots00000000000001','Harbour View Hotel',NULL,'self_serve') ON CONFLICT DO NOTHING");
+  await pool.query("UPDATE portal_accounts SET advertiser_id='adv:shots00000000000001' WHERE email_norm='ana@example.com'");
+  await shot(page, "08a-publisher-dashboard");
   await page.evaluate(async () => { await fetch("/v1/auth/logout", { method: "POST", headers: { "X-Botiny-Client": "portal", authorization: "Bearer " + sessionStorage.getItem("botiny.bts") } }); sessionStorage.clear(); });
-  await signIn(page, "ana@example.com", "advertiser"); await page.waitForURL(/advertiser-signup\.html/, { timeout: 15000 }); await page.waitForTimeout(900); await shot(page, "09-advertiser-signup");
-  await page.goto(BASE + "/portal/agents.html"); await page.waitForTimeout(900); await shot(page, "10-advertiser-on-publisher-page"); await ctx.close();
+  await signIn(page, "ana@example.com", "advertiser"); await page.waitForURL(/advertiser\.html/, { timeout: 15000 }); await page.waitForTimeout(1200); await shot(page, "08b-advertiser-dashboard");
+  await page.goto(BASE + "/portal/agents.html"); await page.waitForTimeout(1000); await shot(page, "08c-advertiser-on-publisher-page"); await ctx.close();
 
   await browser.close(); await pool.end();
   console.log("shots written to " + OUT);

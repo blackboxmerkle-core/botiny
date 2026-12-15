@@ -57,3 +57,8 @@ button.wallet:hover{border-color:var(--blue)}
 /* BE-17: role choice must be made before sign-in */
 .role-pick.need .role{border-color:var(--red)}
 .role input[type=radio]{accent-color:var(--blue)}
+
+[hidden]{display:none!important}
+.grid.g3{grid-template-columns:repeat(3,1fr)} .grid.g1{grid-template-columns:1fr}
+@media(max-width:800px){.grid.g3{grid-template-columns:1fr}}
+.who [data-signed-in-as],.who [data-who-wallet]{display:block;margin-top:2px}
