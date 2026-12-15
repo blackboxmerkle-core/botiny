@@ -17,6 +17,7 @@ import { activeChains, relayerAddress } from "./relayer";
 import { currentSettings } from "./settings";
 import { MARKET_LOCK, marketSeq, assertNonNegative, advertiserByKey, advertiserSummary, setBid, setIncentive, credit } from "./market";
 import { advertiserSignupRouter, enforceSpendCaps, topupGuard } from "./advertiser-signup";
+import { emailAuthRouter } from "./email-auth";
 import { portalRouter, suggestionsAdminRouter, sessionAdvertiser, sessionOf, listCampaigns, listingStats, createCampaign, rateLimit } from "./portal";
 import { payerFromHeader } from "./bans";
 import { recordSettlement } from "./reconcile";
@@ -132,6 +133,7 @@ export function createApp() {
   app.use("/dashboard", basicAuth(), dashboardRouter()); // HTTP basic auth (admin / DASHBOARD_PASSWORD)
   app.use("/dashboard", basicAuth(), suggestionsAdminRouter());   // listing-suggestion review (admin)
   app.use(demoRouter());                                           // public demo chat app (/demo) + its operator dashboard (/demo/admin)
+  app.use(emailAuthRouter());                                      // email sign-up / sign-in (password + emailed link), beside SIWE
   app.use(portalRouter());                                         // human portal: SIWE, suggestions, agent-owner monitoring
   app.get("/v1/health", async (_q, r) => {
     const act = MODE === "mock" ? [] : await activeChains().catch(() => []);
@@ -279,7 +281,7 @@ export function createApp() {
     const m = /^Bearer (\S+)$/.exec(req.get("authorization") ?? "");
     const a = m && !m[1].startsWith("bts_") ? await advertiserByKey(m[1]) : null;
     if (!a) { const sa = await sessionAdvertiser(req); if (sa) { res.locals.adv = sa; res.locals.adv_via = "siwe"; return next(); } }
-    if (!a) return res.status(401).json({ error: "advertiser_auth_required", message: "Advertiser authentication required: send an advertiser API key (Authorization: Bearer adv_...) or use a SIWE session whose wallet is linked to an advertiser (POST /v1/advertisers/me/link-key)." });
+    if (!a) return res.status(401).json({ error: "advertiser_auth_required", message: "Advertiser authentication required: send an advertiser API key (Authorization: Bearer adv_...) or sign in (email or wallet session) to an account linked to an advertiser (POST /v1/advertisers/signup creates one)." });
     res.locals.adv = a.advertiser_id; next();
   };
   app.use(advertiserSignupRouter(advAuth));   // self-serve sign-up (wallet session, no API key), own listings
@@ -352,7 +354,7 @@ export function createApp() {
     try {
       if (!req.get("X-Agent-Signature")) {   // portal: SIWE session => earnings for the signed-in wallet + linked wallets
         const s = await sessionOf(req);
-        if (s) { const ws = [s.address, ...(await pool.query("SELECT wallet FROM agent_owner_wallets WHERE owner_address=$1", [s.address])).rows.map((r: any) => r.wallet)];
+        if (s) { const ws = [...(s.address.startsWith("email:") ? [] : [s.address]), ...(await pool.query("SELECT wallet FROM agent_owner_wallets WHERE owner_address=$1", [s.address])).rows.map((r: any) => r.wallet)];
           return res.json({ address: s.address, wallets: await Promise.all(ws.map(w => earnings(w))) }); }
       }
       const engine = await pgEngine(pool);

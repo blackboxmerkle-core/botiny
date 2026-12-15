@@ -23,6 +23,9 @@ const h = (fn: (req: express.Request, res: express.Response) => Promise<any>) =>
 
 export const NONCE_TTL_MS = 5 * 60_000, SESSION_TTL_MS = 60 * 60_000;
 export const COOKIE = "botiny_session";
+/** Session principal prefix for email accounts (portal_sessions.address = 'email:<account_id>'); wallets are lowercase 0x addresses. */
+export const EMAIL_PREFIX = "email:";
+export const isEmailPrincipal = (a: string) => a.startsWith(EMAIL_PREFIX);
 export const ROLES = ["agent_owner", "advertiser"] as const;
 const TESTNET_IDS = new Set(CHAINS.filter(c => c.testnet && c.enabled).map(c => c.chainId));   // mainnet hard-disabled
 export const SIWE_STATEMENT = "Sign in to Botiny (testnet). This request will not trigger a blockchain transaction or cost any gas.";
@@ -97,7 +100,7 @@ export function requireSession(role?: string): express.RequestHandler {
   return async (req, res, next) => {
     try {
       const s = await sessionOf(req);
-      if (!s) return res.status(401).json({ error: "sign-in required (SIWE session)", code: "no_session" });
+      if (!s) return res.status(401).json({ error: "sign-in required (email or wallet session)", code: "no_session" });
       if (s.via === "cookie" && req.method !== "GET" && !req.get("X-Botiny-Client")) return res.status(403).json({ error: "X-Botiny-Client header required for cookie-authenticated writes", code: "csrf" });
       if (role && !s.roles.includes(role)) return res.status(403).json({ error: `role ${role} required`, code: "role_required" });
       res.locals.session = s; next();
@@ -105,6 +108,7 @@ export function requireSession(role?: string): express.RequestHandler {
   };
 }
 export async function advertiserOfWallet(address: string): Promise<string | null> {
+  if (isEmailPrincipal(address)) return (await q("SELECT advertiser_id FROM portal_accounts WHERE account_id=$1", [address.slice(EMAIL_PREFIX.length)]))[0]?.advertiser_id ?? null;
   return (await q("SELECT advertiser_id FROM advertiser_wallets WHERE address=$1", [address]))[0]?.advertiser_id ?? null;
 }
 /** Advertiser id for a session token (Bearer bts_... or cookie) with the advertiser role; null otherwise. */
@@ -114,6 +118,7 @@ export async function sessionAdvertiser(req: express.Request) {
   return advertiserOfWallet(s.address);
 }
 async function linkKey(address: string, apiKey: unknown) {
+  if (isEmailPrincipal(address)) throw err(400, "linking an advertiser API key needs a wallet sign-in", "wallet_required");
   if (typeof apiKey !== "string" || !apiKey) throw err(400, "api_key required", "api_key_invalid");
   const a = await advertiserByKey(apiKey); if (!a) throw err(401, "API key invalid", "api_key_invalid");
   const byAdv = (await q("SELECT address FROM advertiser_wallets WHERE advertiser_id=$1", [a.advertiser_id]))[0];
@@ -124,9 +129,10 @@ async function linkKey(address: string, apiKey: unknown) {
   return a.advertiser_id as string;
 }
 async function ownedWallets(address: string) {
-  return [address, ...(await q("SELECT wallet FROM agent_owner_wallets WHERE owner_address=$1 ORDER BY linked_at", [address])).map(r => r.wallet)];
+  // an email principal is not a wallet: only the wallets it has linked (each proven by that wallet's own SIWE signature)
+  return [...(isEmailPrincipal(address) ? [] : [address]), ...(await q("SELECT wallet FROM agent_owner_wallets WHERE owner_address=$1 ORDER BY linked_at", [address])).map(r => r.wallet)];
 }
-function cookieFor(req: express.Request, token: string, maxAgeMs: number) {
+export function cookieFor(req: express.Request, token: string, maxAgeMs: number) {
   const secure = (process.env.PUBLIC_BASE_URL ?? "").startsWith("https://") || req.secure;
   return `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(maxAgeMs / 1000)}${secure ? "; Secure" : ""}`;
 }
@@ -327,7 +333,11 @@ export function portalRouter() {
   }));
   r.get("/v1/auth/session", requireSession(), h(async (_req, res) => {
     const s: Session = res.locals.session;
-    res.json({ address: s.address, roles: s.roles, chain_id: s.chain_id, expires_at: s.expires_at, advertiser_id: await advertiserOfWallet(s.address), advertiser_self_serve: !!(await q("SELECT 1 FROM advertisers WHERE wallet=$1 AND created_via='self_serve'", [s.address]))[0], linked_wallets: (await ownedWallets(s.address)).slice(1) });
+    const adv = await advertiserOfWallet(s.address), email = isEmailPrincipal(s.address);
+    const acct = email ? (await q("SELECT email FROM portal_accounts WHERE account_id=$1", [s.address.slice(EMAIL_PREFIX.length)]))[0] : null;
+    res.json({ kind: email ? "email" : "wallet", address: s.address, ...(email ? { email: acct?.email ?? null } : {}), roles: s.roles, chain_id: s.chain_id, expires_at: s.expires_at, advertiser_id: adv,
+      advertiser_self_serve: !!adv && !!(await q("SELECT 1 FROM advertisers WHERE advertiser_id=$1 AND created_via='self_serve'", [adv]))[0],
+      linked_wallets: (await ownedWallets(s.address)).filter(w => w !== s.address) });
   }));
   r.post("/v1/auth/logout", requireSession(), h(async (req, res) => {
     await q("UPDATE portal_sessions SET revoked_at=now() WHERE token_hash=$1", [res.locals.session.token_hash]);

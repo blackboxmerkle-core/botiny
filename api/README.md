@@ -77,7 +77,7 @@ Scripts that exercise testnet top-ups (`scripts/credits-topup.ts`, `scripts/feed
 
 ### Advertisers and portal
 
-Advertiser auth is a Bearer API key (`adv_…`) or a SIWE session. Cookie-authenticated mutating routes need the `X-Botiny-Client` CSRF header.
+Advertiser auth is a Bearer API key (`adv_…`) or a portal session (wallet SIWE, or email account). Cookie-authenticated mutating routes need the `X-Botiny-Client` CSRF header.
 
 - `GET /v1/advertisers/me`, `POST /v1/advertisers/me/topup`
 - `PUT /v1/advertisers/me/listings/:lid/bid`
@@ -85,8 +85,19 @@ Advertiser auth is a Bearer API key (`adv_…`) or a SIWE session. Cookie-authen
 - Campaigns: `GET|POST /v1/advertisers/me/campaigns`, listing stats, incentive report (JSON or CSV), attestations
 - `DELETE /v1/advertisers/me/link` — unlink wallet from API key
 - SIWE: `GET /v1/auth/siwe/nonce`, `POST /v1/auth/siwe/verify`, session, logout
+- Email accounts (beside SIWE), see below
 - Suggestions, `GET /v1/agents/me`, per-agent stats and request logs (and CSV), ban appeals
 - Click feed page: `GET /advertiser`
+
+#### Email sign-up (portal)
+
+Email + password; the address is confirmed by an emailed single-use link. Routes (all POST except config, all need `X-Botiny-Client`): `GET /v1/auth/email/config`, `/v1/auth/email/signup`, `/verify` (token from the link + the password chosen in that sign-up), `/login`, `/reset/request`, `/reset`. Signing up again with the same address sends a fresh link (there is no separate resend). A session is the same 1-hour cookie as SIWE, with principal `email:<account_id>`. An email account can own one self-serve advertiser (`POST /v1/advertisers/signup` with `tos_sha256` + `accept_tos: true`, recorded as a click-through ToS acceptance); prepaying uses any wallet via x402. Migration `0017_email_accounts.sql`.
+
+| Env | Meaning |
+|---|---|
+| `RESEND_API_KEY`, `EMAIL_FROM` | Both set: email is sent through Resend's HTTPS API (free tier is enough for testnet). Optional `EMAIL_REPLY_TO`. |
+| `EMAIL_TEST_MODE=1` | No sender configured only: nothing is sent; links are written to the server log (`[EMAIL TEST MODE: not sent]`) and the config endpoint says so. Ignored when a real sender is set. |
+| (neither) | Email sign-up is off: `email_disabled` (503). |
 
 `dry_run` on campaign launch charges only the incremental commitment and never returns a negative balance.
 

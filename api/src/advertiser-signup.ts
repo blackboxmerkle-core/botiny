@@ -11,7 +11,8 @@ import { currentTos, tosInfo } from "./tos";
 import { insertListing } from "./listings";
 import { CATEGORIES, CATEGORY_IDS, isCategory } from "./categories";
 import { marketSeq, currentBid } from "./market";
-import { rateLimit, requireSession, validateSuggestionUrl, advertiserOfWallet, type Session } from "./portal";
+import { rateLimit, requireSession, validateSuggestionUrl, advertiserOfWallet, isEmailPrincipal, EMAIL_PREFIX, type Session } from "./portal";
+import { randomBytes } from "node:crypto";
 import { safeFetch } from "../../crawler/src/safe-fetch";
 import { assertPublicHost } from "../../crawler/src/suggest";
 import { robotsAllowed, waitForHost, UA } from "../../crawler/src/http";
@@ -40,15 +41,21 @@ export const LISTING_KINDS = ["site", "service", "x402", "mcp", "agent", "devtoo
 export function signupMessage(address: string, tos: { version: number; sha256: string }, issuedAt: string) {
   return `Botiny advertiser sign-up (testnet)\nI accept the Botiny Advertiser Terms of Service v${tos.version}.\nsha256: ${tos.sha256}\nwallet: ${address.toLowerCase()}\nissued-at: ${issuedAt}`;
 }
+/** The record of an email account's click-through acceptance (stored as the acceptance message; there is no wallet signature). */
+export function emailSignupMessage(email: string, accountId: string, tos: { version: number; sha256: string }, issuedAt: string) {
+  return `Botiny advertiser sign-up (testnet)\nI accept the Botiny Advertiser Terms of Service v${tos.version}.\nsha256: ${tos.sha256}\nemail account: ${accountId} <${email}>\naccepted-at: ${issuedAt}\nmethod: click-through (ticked box + button) in a verified email session`;
+}
 export async function signupInfo(base: string) {
   const t = await tosInfo("advertiser", base), L = limits();
   return { tos: t, message_template: signupMessage("<wallet>", { version: t.version, sha256: t.sha256 }, "<ISO time>"), message_valid_minutes: SIGNUP_WINDOW_MS / 60_000,
     min_prepay_atomic: L.min_prepay_atomic, max_prepay_atomic: 100_000, max_listings: L.max_listings, categories: CATEGORIES,
+    email_flow: ["POST /v1/auth/email/signup", "POST /v1/auth/email/verify (token from the emailed link)", "POST /v1/advertisers/signup {tos_sha256, accept_tos: true}", "POST /v1/advertisers/me/listings", "POST /v1/advertisers/me/topup (x402, any wallet with test USDC)"],
     flow: ["POST /v1/auth/siwe/verify (roles incl. advertiser)", "POST /v1/advertisers/signup", "POST /v1/advertisers/me/listings", "POST /v1/advertisers/me/topup (x402)", "POST /v1/advertisers/me/campaigns"] };
 }
 const advIdOf = (address: string) => "adv:" + address.slice(2, 22);
 
 export async function signupAdvertiser(s: Session, ip: string, b: any) {
+  if (isEmailPrincipal(s.address)) return signupAdvertiserEmail(s, ip, b);
   const L = limits();
   rateLimit("adv-signup-ip:" + ip, L.signup_per_ip_hour, 3_600_000); rateLimit("adv-signup-w:" + s.address, L.signup_per_wallet_hour, 3_600_000);
   const existing = await advertiserOfWallet(s.address);
@@ -83,6 +90,39 @@ export async function signupAdvertiser(s: Session, ip: string, b: any) {
   const roles = [...new Set([...s.roles, "advertiser"])];
   await q("UPDATE portal_sessions SET roles=$2 WHERE address=$1 AND revoked_at IS NULL", [s.address, roles]);
   return { status: 201, body: { advertiser_id: id, created: true, wallet: s.address, roles, tos: { version: tos.version, sha256: tos.sha256 }, api_key: null } };
+}
+
+/** Email-account sign-up: same ToS check (current version + sha256 must be echoed back) plus an explicit accept_tos=true from a
+ *  click-through; recorded in advertiser_tos_acceptances with method 'email_clickwrap'. The advertiser has no wallet; prepaying
+ *  later uses any wallet holding test USDC, and that x402 payment carries the ToS-bound nonce signed by the paying wallet. */
+async function signupAdvertiserEmail(s: Session, ip: string, b: any) {
+  const L = limits(), accountId = s.address.slice(EMAIL_PREFIX.length);
+  rateLimit("adv-signup-ip:" + ip, L.signup_per_ip_hour, 3_600_000); rateLimit("adv-signup-w:" + s.address, L.signup_per_wallet_hour, 3_600_000);
+  const acct = (await q("SELECT account_id, email, email_verified_at, advertiser_id FROM portal_accounts WHERE account_id=$1", [accountId]))[0];
+  if (!acct?.email_verified_at) throw err(403, "confirm your email first", "email_unverified");
+  if (acct.advertiser_id) return { status: 200, body: { advertiser_id: acct.advertiser_id, created: false, email: acct.email } };
+  const tos = await currentTos("advertiser");
+  if (typeof b?.tos_sha256 !== "string" || b.tos_sha256.toLowerCase() !== tos.sha256) throw err(409, `accept the current advertiser ToS (v${tos.version}, sha256 ${tos.sha256})`, "tos_stale", "tos_sha256");
+  if (b?.accept_tos !== true) throw err(400, "tick the box to accept the Advertiser Terms of Service", "tos_not_accepted", "accept_tos");
+  let name = typeof b?.name === "string" ? b.name.trim() : "";
+  if (name.length > 60) throw err(400, "name <=60 chars", "validation", "name");
+  if (!name) name = "Advertiser " + String(acct.email).split("@")[0].slice(0, 40);
+  const accepted = new Date().toISOString(), message = emailSignupMessage(acct.email, accountId, tos, accepted), ipHash = sha256("ip:" + ip).slice(0, 32);
+  const id = "adv:" + randomBytes(10).toString("hex");
+  const c = await pool.connect();
+  try {
+    await c.query("BEGIN");
+    const lock = (await c.query("SELECT advertiser_id FROM portal_accounts WHERE account_id=$1 FOR UPDATE", [accountId])).rows[0];
+    if (lock?.advertiser_id) { await c.query("ROLLBACK"); return { status: 200, body: { advertiser_id: lock.advertiser_id, created: false, email: acct.email } }; }
+    await c.query("INSERT INTO advertisers(advertiser_id,name,api_key_hash,created_via,wallet,signup_ip_hash) VALUES ($1,$2,NULL,'self_serve',NULL,$3)", [id, name, ipHash]);
+    await c.query("UPDATE portal_accounts SET advertiser_id=$2 WHERE account_id=$1", [accountId, id]);
+    await c.query("INSERT INTO advertiser_tos_acceptances(advertiser_id,wallet,tos_version,tos_hash,message,signature,method,account_id,ip_hash) VALUES ($1,NULL,$2,$3,$4,NULL,'email_clickwrap',$5,$6)", [id, tos.version, tos.sha256, message, accountId, ipHash]);
+    await c.query("COMMIT");
+  } catch (e) { await c.query("ROLLBACK").catch(() => {}); throw e; } finally { c.release(); }
+  await audit(s.address, "advertiser_self_signup", { advertiser_id: id, account_id: accountId, method: "email_clickwrap", tos_version: tos.version, tos_hash: tos.sha256 });
+  const roles = [...new Set([...s.roles, "advertiser"])];
+  await q("UPDATE portal_sessions SET roles=$2 WHERE address=$1 AND revoked_at IS NULL", [s.address, roles]);
+  return { status: 201, body: { advertiser_id: id, created: true, email: acct.email, wallet: null, roles, tos: { version: tos.version, sha256: tos.sha256, method: "email_clickwrap" }, api_key: null } };
 }
 
 const metaOf = (html: string) => {
