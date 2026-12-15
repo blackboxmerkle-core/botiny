@@ -51,7 +51,7 @@ export async function walletForAddress(address) {
 
 /** Email is added by the email sign-up flow: it puts an element with data-email-signin on the page. */
 export const emailEnabled = () => !!document.querySelector('[data-email-signin]');
-const emailLine = () => emailEnabled() ? '<b>No wallet? You can sign up with email instead.</b> Use the email option on this page.' : 'Email sign-up is coming soon, so for now signing in needs a wallet.';
+const emailLine = () => emailEnabled() ? '<b>No wallet? You can sign up with email instead.</b> Use the email option on this page.' : 'Email sign-up is not switched on for this server yet, so signing in needs a wallet.';
 
 /** Plain explanation shown when no wallet is found. */
 export function noWalletHtml() {

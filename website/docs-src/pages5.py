@@ -116,7 +116,8 @@ def privacy():
   ["Impressions and ledgers", "Which listings were shown at which rank, the price, the advertiser's balance debit.", "No.", "Kept."],
   ["Clicks (<code>clicks</code>)", "Click ID, listing, agent wallet, time, class and score, the visitor's <b>IP address</b> and <b>browser user-agent</b>, a truncated IP, and a daily-rotating salted hash of truncated IP + user agent + language.", "<b>Yes: raw IP and user agent.</b>", "<b>The raw IP is meant to be dropped after 24 hours, but that purge is not scheduled, so raw IPs are currently kept.</b> This is a known gap."],
   ["Demo chat (<code>demo_sessions</code>, <code>demo_events</code>)", "A random browser ID, salted hashes of visitor and IP, the browser string (first 200 characters), the model, counts, message length, the query sent to Botiny and its payments.", "Hashed IP; browser string. The chat text is not stored.", "Kept."],
-  ["Advertiser sign-up", "Wallet address, display name, a salted hash of the sign-up IP, the signed Terms acceptance.", "Wallet; hashed IP.", "Kept."],
+  ["Advertiser sign-up", "Wallet address (wallet sign-up) or the email account (email sign-up), display name, a hash of the sign-up IP, the Terms acceptance: a wallet signature, or for email accounts a recorded tick-box acceptance with the account, time and hashed IP.", "Wallet or email address; hashed IP.", "Kept."],
+  ["Email accounts (portal sign-in)", "The email address you type, a salted scrypt hash of your password (never the password), when the address was confirmed, a hash of the sign-up IP, and one-time confirmation and reset links stored only as hashes. Portal sessions are stored as hashes too.", "<b>Yes: email address.</b> Hashed IP.", "Kept while the account exists. Expired link records are removed from time to time. There is no self-service account deletion yet."],
   ["Listing suggestions", "The suggested listing and a hash of the submitter's IP.", "Hashed IP.", "Kept."],
   ["Blocked requests (<code>ban_events</code>)", "When a request is blocked by a ban, its route, agent id and IP address are logged.", "Yes: IP, only for blocked requests.", "Kept."],
   ["Paid feed log (<code>feed_usage</code>)", "Wallet, endpoint, cursor and the caller's IP address.", "Yes: IP.", "Kept."],
@@ -137,6 +138,7 @@ def privacy():
 <h2 id="third">Third parties</h2>
 <ul>
 <li><b>Google Gemini API:</b> receives the demo chat (above).</li>
+<li><b>Email provider (Resend, when email sign-in is switched on):</b> receives your email address and the text of the confirmation or reset message we send you. While the server is in test mode no email is sent at all. Botiny does not use the address for marketing.</li>
 <li><b>Web3Forms:</b> receives the email, and optional name, you type into the waitlist form on the marketing site. Botiny's own servers do not store waitlist emails.</li>
 <li><b>Fonts and scripts:</b> the marketing site and docs load fonts and scripts from Google Fonts and CDNs, which see the visitor's IP like any web request.</li>
 </ul>

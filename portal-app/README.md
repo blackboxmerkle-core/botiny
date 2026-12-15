@@ -15,6 +15,7 @@ open http://localhost:8080/signin.html
 - **Sample mode** shows the static mockup content with a banner and makes no network calls.
 
 ## Auth
+- Email accounts (`assets/email.js`): sign in / create account / forgot password in the `data-email-slot` on sign-in and advertiser sign-up step 1; `#verify=` and `#reset=` links are handled on `signin.html` (the token is stripped from the URL, the password is typed again to confirm). The form only appears when `GET /v1/auth/email/config` says `enabled`; in test mode a banner says no email is sent. Email advertisers accept the ToS with a tick box; prepaying still needs a wallet.
 - SIWE (`personal_sign`). Wallets are found with EIP-6963 (`assets/wallet.js`; falls back to `window.ethereum` when nothing announces itself) and listed by name on sign-in and advertiser sign-up step 1; top-up and the ToS signature reuse the wallet that holds the session address. With no wallet the page says so plainly (mobile gets wallet-app links). `[data-email-slot]` marks where the email sign-up option goes; adding an element with `data-email-signin` switches the 'sign up with email instead' wording on. The message is built from `GET /v1/auth/siwe/nonce` (domain, uri, chain, statement).
 - The session uses the HttpOnly cookie. The `bts_` token from the verify response is also kept in `sessionStorage` and sent as `Bearer` as a fallback; if your threat model prefers cookie-only, remove that.
 - Every non-GET request sends `X-Botiny-Client: portal` (CSRF).

@@ -1,6 +1,7 @@
 // Botiny portal: live front end. Plain ES module, no build step.
 const PAGE = document.currentScript?.dataset.page || document.querySelector('script[data-page]').dataset.page;
 const qs = new URLSearchParams(location.search);
+import { mountEmail, renderEmailLink, takeEmailLink, emailLinkInHash, redirectAfterEmail, emailTosCard, createEmailAdvertiser, PREPAY_NOTE } from './email.js';
 import { listWallets, onWallets, rememberWallet, rememberedWallet, walletForAddress, renderWalletList, noWalletHtml } from './wallet.js';
 const CFG = window.BOTINY_CONFIG;
 for (const k of ['api', 'mode']) if (qs.has(k)) localStorage.setItem('botiny.' + k, qs.get(k));
@@ -96,8 +97,8 @@ async function loadSession() {
   try { SESSION = await api('/v1/auth/session'); } catch (e) { SESSION = null; if (e.status !== 401) throw e; }
   const who = $('.side .who');
   if (who) who.innerHTML = SESSION
-    ? `<span class="muted">Signed in (SIWE · expires ${new Date(SESSION.expires_at).toLocaleTimeString('en-GB', { timeStyle: 'short' })})</span><b>${short(SESSION.address)}</b><span class="muted">Roles: ${esc(SESSION.roles.map(roleLabel).join(' · '))}</span>${SESSION.advertiser_id ? `<br><span class="muted">Advertiser <span class="mono">${esc(SESSION.advertiser_id)}</span></span>` : ''}<div style="margin-top:8px;display:flex;gap:12px"><a href="#" id="logout" style="padding:0;color:var(--red)">Sign out</a>${SESSION.roles.includes('advertiser') && !SESSION.advertiser_self_serve ? '<a href="#" id="unlink" style="padding:0;color:var(--sub)">Unlink advertiser</a>' : ''}</div><div class="modebar">Live API · <button data-sample>switch to sample data</button></div>`
-    : `<span class="muted">Not signed in</span><div style="margin-top:8px"><a href="signin.html" style="padding:0;color:var(--blue)">Sign in with Ethereum</a></div><div class="modebar">Live API · <button data-sample>switch to sample data</button></div>`;
+    ? `<span class="muted">Signed in (${SESSION.kind === 'email' ? 'email' : 'SIWE'} · expires ${new Date(SESSION.expires_at).toLocaleTimeString('en-GB', { timeStyle: 'short' })})</span><b>${SESSION.kind === 'email' ? esc(SESSION.email || 'email account') : short(SESSION.address)}</b><span class="muted">Roles: ${esc(SESSION.roles.map(roleLabel).join(' · '))}</span>${SESSION.advertiser_id ? `<br><span class="muted">Advertiser <span class="mono">${esc(SESSION.advertiser_id)}</span></span>` : ''}<div style="margin-top:8px;display:flex;gap:12px"><a href="#" id="logout" style="padding:0;color:var(--red)">Sign out</a>${SESSION.roles.includes('advertiser') && !SESSION.advertiser_self_serve ? '<a href="#" id="unlink" style="padding:0;color:var(--sub)">Unlink advertiser</a>' : ''}</div><div class="modebar">Live API · <button data-sample>switch to sample data</button></div>`
+    : `<span class="muted">Not signed in</span><div style="margin-top:8px"><a href="signin.html" style="padding:0;color:var(--blue)">Sign in</a></div><div class="modebar">Live API · <button data-sample>switch to sample data</button></div>`;
   $('#logout')?.addEventListener('click', async ev => { ev.preventDefault(); try { await api('/v1/auth/logout', { method: 'POST' }); } catch { } sessionStorage.removeItem('botiny.bts'); location.href = 'signin.html'; });
   $('#unlink')?.addEventListener('click', async ev => { ev.preventDefault(); await unlinkAdvertiser(); });
   return SESSION;
@@ -109,8 +110,8 @@ async function unlinkAdvertiser() {
 }
 const isAdv = () => SESSION?.roles?.includes('advertiser');
 const roleLabel = (r) => r === 'agent_owner' ? 'agent owner' : String(r).replaceAll('_', ' ');
-function needSession(m) { if (!SESSION) { m.innerHTML += empty('Sign in to see this page', 'Portal data is scoped to your signed-in wallet (and any wallets you have linked).', '<a class="btn" href="signin.html">Sign in with Ethereum</a>'); return false; } return true; }
-function needAdv(m) { if (!isAdv()) { m.innerHTML += empty('Advertiser account needed', 'Create your advertiser account with this wallet in one step: accept the terms with a signature, add a listing and prepay. No API key needed.', '<a class="btn" href="advertiser-signup.html">Create advertiser account</a><a class="btn ghost" href="signin.html#link">I have an API key</a>'); return false; } return true; }
+function needSession(m) { if (!SESSION) { m.innerHTML += empty('Sign in to see this page', 'Portal data is scoped to your signed-in account (and any wallets you have linked).', '<a class="btn" href="signin.html">Sign in</a>'); return false; } return true; }
+function needAdv(m) { if (!isAdv()) { m.innerHTML += empty('Advertiser account needed', 'Create your advertiser account in one step: accept the terms (a signature with a wallet, or a tick box with an email account), add a listing and prepay. No API key needed.', '<a class="btn" href="advertiser-signup.html">Create advertiser account</a><a class="btn ghost" href="signin.html#link">I have an API key</a>'); return false; } return true; }
 
 // ---------- pages ----------
 const PAGES = {};
@@ -133,13 +134,14 @@ async function siweLogin(w, { advertiser = false, apiKey = '', onMessage } = {})
 }
 const SIWE_ERR = { domain_mismatch: 'The message domain doesn\'t match the API host.', uri_mismatch: 'URI mismatch.', bad_signature: 'Signature rejected or wrong signer. Smart-contract wallets are checked on-chain on Base Sepolia (ERC-1271 / ERC-6492); if yours is not deployed there or does not support it, use another wallet.', nonce_expired: 'Nonce expired or already used. Try again.', message_expired: 'Message expired. Try again.', chain_not_allowed: 'Only testnet chain ids are allowed.' };
 const siweErrorHtml = e => (e.code === 4001 || e.code === 'ACTION_REJECTED') ? '<div class="note">Signature request cancelled.</div>' : errorBox(Object.assign(e, { message: SIWE_ERR[e.code] || e.message || 'Sign-in failed.' }), false);
-const EMAIL_SLOT = '<div id="email-slot" data-email-slot class="muted mt" style="font-size:13px">Email sign-up is coming soon.</div>';   // the email flow replaces this element's content (and adds data-email-signin)
+const EMAIL_SLOT = '<div id="email-slot" data-email-slot class="muted mt" style="font-size:13px">Checking email sign-in…</div>';
+const emailCtx = (done) => ({ api, esc, loading, errorBox, done });   // the email flow replaces this element's content (and adds data-email-signin)
 
 PAGES.signin = async () => {
   const l = $('#signin-copy') || $('.auth .l > div:last-of-type');
   const r = $('#signin-preview') || $('.auth .r > div:last-of-type');
-  l.innerHTML = `<span class="net">testnet · base-sepolia</span><h1 style="font-size:34px;margin:14px 0 8px">Sign in with Ethereum</h1><p class="sub mb">No passwords, no accounts. Sign a message (EIP-4361) with the wallet that owns your agents or funds your campaigns. Signing is free and sends no transaction.</p>
-  <label>I'm signing in as</label><div class="grid g2 mb"><label class="role on"><input type="checkbox" id="r-agent" checked disabled> <b>Agent owner</b><p>See agents by wallet, spend, clicks and incentive earnings. Always included.</p></label><label class="role"><input type="checkbox" id="r-adv"> <b>Advertiser</b><p>Create an account with just your wallet. No API key needed.</p></label></div>
+  l.innerHTML = `<span class="net">testnet · base-sepolia</span><h1 style="font-size:34px;margin:14px 0 8px">Sign in to Botiny</h1><p class="sub mb">Use a wallet (sign a free EIP-4361 message: no transaction, no gas) or an email account. Wallet sign-in needs no password.</p>
+  <label>I'm signing in as</label><div class="grid g2 mb"><label class="role on"><input type="checkbox" id="r-agent" checked disabled> <b>Agent owner</b><p>See agents by wallet, spend, clicks and incentive earnings. Always included.</p></label><label class="role"><input type="checkbox" id="r-adv"> <b>Advertiser</b><p>Create an account (wallet or email). No API key needed.</p></label></div>
   <div class="field" id="keyrow" style="display:none"><label>Existing advertiser API key (optional, only to link an account you already have)</label><input id="apikey" class="mono" placeholder="adv_…" autocomplete="off"><div class="hint">Checked by hash server-side; never stored in this browser.</div></div>
   <label>Connect wallet</label>
   <div id="wallet-list" class="mb"></div>
@@ -163,6 +165,7 @@ PAGES.signin = async () => {
     } catch (e) { out.innerHTML = siweErrorHtml(e); busy = false; }
   };
   renderWalletList($('#wallet-list'), run);
+  mountEmail($('#email-slot'), emailCtx(s => location.replace(redirectAfterEmail(s))));
   const syncNote = ws => { $('#smart-note').hidden = !ws.length; }; syncNote(listWallets()); onWallets(syncNote);
   $('#sign-btn').onclick = async () => {
     const ws = listWallets(), w = rememberedWallet() || (ws.length === 1 ? ws[0] : null);
@@ -224,7 +227,7 @@ PAGES.suggest = async m => {
   <div class="field"><label>Type</label><select name="type"><option value="x402_api">x402 API</option><option value="mcp_server">MCP server</option><option value="agent">agent</option><option value="repo">repo</option><option value="other">other</option></select></div>
   <div class="field"><label>Name</label><input name="name" maxlength="80" required></div><div class="field"><label>Description</label><textarea name="description" maxlength="500"></textarea></div>
   <div class="field"><label>Contact <span class="muted">(email or @handle)</span></label><input name="contact"></div>
-  <div class="field"><label><input type="checkbox" name="claim" style="width:auto" ${SESSION ? 'checked' : 'disabled'}> Claim ownership with my signed-in wallet</label><div class="hint">${SESSION ? short(SESSION.address) : 'Sign in to claim ownership.'} You'll prove it later via DNS TXT, /.well-known/botiny.json or a repo file.</div></div>
+  <div class="field"><label><input type="checkbox" name="claim" style="width:auto" ${SESSION && SESSION.kind !== 'email' ? 'checked' : 'disabled'}> Claim ownership with my signed-in wallet</label><div class="hint">${SESSION ? (SESSION.kind === 'email' ? 'Claiming needs a wallet sign-in.' : short(SESSION.address)) : 'Sign in to claim ownership.'} You'll prove it later via DNS TXT, /.well-known/botiny.json or a repo file.</div></div>
   <button class="btn">Submit suggestion</button><div id="fout" class="mt"></div>`;
   form.onsubmit = async ev => {
     ev.preventDefault(); clearFieldErrors(form); const f = new FormData(form); const out = $('#fout');
@@ -250,7 +253,7 @@ PAGES.agents = async m => {
   if (!needSession(m)) return m.querySelector('[aria-busy]').remove();
   try {
     const r = await api('/v1/agents/me'); m.querySelector('[aria-busy]').remove();
-    if (!r.agents.length) { m.innerHTML += empty('No agents yet', `No requests paid by ${esc(r.wallets.map(short).join(', '))} so far.`, '<a class="btn ghost" href="../docs/quickstart.html">Read the docs</a>'); return; }
+    if (!r.agents.length) { m.innerHTML += empty('No agents yet', r.wallets.length ? `No requests paid by ${esc(r.wallets.map(short).join(', '))} so far.` : 'You signed in with email, so there are no wallets linked yet. Agents are found by the wallet that pays for their requests: link that wallet (it signs once to prove it is yours) and its agents appear here.', '<a class="btn ghost" href="../docs/quickstart.html">Read the docs</a>'); return; }
     m.innerHTML += `<div class="card"><div class="tw"><table><tr><th>Agent</th><th>Paying wallets</th><th>Chains</th><th>Queries 30d</th><th>Spend 30d</th><th>Incentives</th><th>Last seen</th><th>Ban status</th><th></th></tr>${r.agents.map(b => `<tr><td class="m"><b>${esc(agentLabel(b))}</b>${b.agent_id ? '' : '<div class="muted">no X-Agent-Id</div>'}</td><td class="m">${b.paying_wallets.map(short).join('<br>')}</td><td>${esc(b.chains.join(', '))}</td><td>${num(b.queries_30d)}</td><td>${usdc(b.spend_30d_atomic, 3)}</td><td>${usdc(b.incentives_earned_atomic, 3)}</td><td class="m muted">${when(b.last_seen)}</td><td>${st(b.ban.status)}${b.ban.status === 'banned' ? `<div class="muted" style="font-size:12px">${esc(b.ban.reason || b.ban.kind)}${b.ban.appeal ? ' · appeal ' + esc(b.ban.appeal.status || 'open') : ` · <a href="#" data-appeal="${esc(agentPath(b))}" style="color:var(--blue)">appeal</a>`}</div>` : ''}</td><td><a class="btn ghost sm" href="agent-detail.html?agent=${encodeURIComponent(agentPath(b))}">Open</a></td></tr>`).join('')}</table></div></div>
     <div class="note blue mt"><b>Wallets:</b> ${esc(r.wallets.join(', '))}. Linking another wallet needs a fresh SIWE signed by that wallet (resource botiny:link:${esc(r.address)}).</div>`;
     m.querySelectorAll('[data-appeal]').forEach(a => a.onclick = async ev => { ev.preventDefault(); const msg = prompt('Appeal message (10–2000 chars)'); if (!msg) return; try { await api(`/v1/agents/${encodeURIComponent(a.dataset.appeal)}/appeal`, { method: 'POST', body: { message: msg } }); a.outerHTML = 'appeal open'; } catch (e) { alert(e.message + (e.code ? ` (${e.code})` : '')); } });
@@ -375,7 +378,7 @@ PAGES.topup = async m => {
     m.innerHTML += `<div class="steps"><div class="cur" id="s1">1 · Amount</div><div id="s2">2 · 402 · chain · ToS</div><div id="s3">3 · Sign payment</div><div id="s4">4 · Confirmed</div></div>
     <div class="grid g2"><div class="card"><h2>1 · Amount</h2><div class="field"><label>Amount (test USDC)</label><input id="amt" name="amt" class="mono" type="number" min="${MIN / 1e6}" max="0.1" step="0.001" value="${Math.max(0.005, MIN / 1e6)}"><div class="hint">Testnet limit: ${MIN / 1e6}–0.1 USDC per top-up (amount_atomic ${MIN}..100000).${MIN > 1000 ? ' Minimum prepay for self-serve accounts.' : ''}</div></div>
     <h2 class="mt">Terms</h2><label class="row" style="font-weight:500"><input type="checkbox" id="tos" style="width:auto"> I accept the <a style="color:var(--blue)" target="_blank" href="${esc(tos.url)}">Advertiser ToS v${esc(tos.version)}</a>, including no refunds.</label><div class="hint mono">sha256 ${short(tos.sha256)} · bound into the payment nonce</div>
-    <button class="btn mt" id="start">Request payment (402)</button></div><div><div class="card" id="pay"><h2>Payment</h2><table>${me ? [['Shared balance', me.balance_atomic], ['On-chain top-ups', me.topups_onchain_atomic], ['Admin credits', me.admin_credits_atomic], ['Spent', me.spend_atomic]].map(([a, v]) => `<tr><td class="muted">${a}</td><td class="m">${usdc(v, 4)}</td></tr>`).join('') : '<tr><td class="muted">Balance unavailable</td></tr>'}</table><p class="hint">Supported testnets: ${esc(chains.map(c => c.label).join(', '))}. Only chains whose relayer has gas are offered in the 402.</p></div><div class="note red mt"><b>Non-refundable.</b> Balance can only be spent on impressions and incentive offers.</div></div></div>`;
+    <button class="btn mt" id="start">Request payment (402)</button></div><div><div class="card" id="pay"><h2>Payment</h2><table>${me ? [['Shared balance', me.balance_atomic], ['On-chain top-ups', me.topups_onchain_atomic], ['Admin credits', me.admin_credits_atomic], ['Spent', me.spend_atomic]].map(([a, v]) => `<tr><td class="muted">${a}</td><td class="m">${usdc(v, 4)}</td></tr>`).join('') : '<tr><td class="muted">Balance unavailable</td></tr>'}</table><p class="hint">Supported testnets: ${esc(chains.map(c => c.label).join(', '))}. Only chains whose relayer has gas are offered in the 402.</p></div>${SESSION.kind === 'email' ? PREPAY_NOTE : ''}<div class="note red mt"><b>Non-refundable.</b> Balance can only be spent on impressions and incentive offers.</div></div></div>`;
     $('#start').onclick = async () => {
       const pay = $('#pay'); if (!$('#tos').checked) { pay.innerHTML = '<div class="note">Accept the Advertiser ToS first.</div>'; return; }
       const amount_atomic = Math.round(Number($('#amt').value) * 1e6);
@@ -445,16 +448,24 @@ async function explorer() { try { const ch = await api('/v1/chains'); return (ch
 let _cats; const getCats = async () => (_cats ||= (await api('/v1/categories')).categories.reduce((a, k) => (a[k.id] = k.label, a), {}));
 const catLabel = (su, id) => su.categories.find(k => k.id === id)?.label || 'No category';
 PAGES['advertiser-signup'] = async m => {
-  m.innerHTML = header('Advertiser sign-up', 'Create your advertiser account with just your wallet. No API key. Then add a listing, prepay testnet USDC and launch a campaign.') + loading();
+  m.innerHTML = header('Advertiser sign-up', 'Create your advertiser account with a wallet or an email address. No API key. Then add a listing, prepay testnet USDC and launch a campaign.') + loading();
   const su = await api('/v1/advertisers/signup').catch(e => { m.querySelector('[aria-busy]')?.remove(); m.innerHTML += errorBox(e); return null; });
   if (!su) return;
   m.querySelector('[aria-busy]').remove();
   if (!SESSION) {   // step 1: same wallet sign-in path as signin.html (EIP-6963 discovery, SIWE, advertiser role)
-    m.innerHTML += stepBar(1, SU_STEPS) + '<div class="card" style="max-width:560px"><h2>Step 1 · Sign in with your wallet</h2><p class="sub">Sign a free EIP-4361 message (no transaction, no gas). This becomes your advertiser account.</p><div id="wallet-list" class="mb"></div><div id="s1out"></div>' + EMAIL_SLOT + '</div>';
+    m.innerHTML += stepBar(1, SU_STEPS) + '<div class="card" style="max-width:560px"><h2>Step 1 · Sign in or create an account</h2><p class="sub">Use a wallet (sign a free EIP-4361 message: no transaction, no gas) or an email account. This becomes your advertiser account.</p><div id="wallet-list" class="mb"></div><div id="s1out"></div>' + EMAIL_SLOT + '</div>';
     renderWalletList($('#wallet-list'), async w => {
       const out = $('#s1out'); out.innerHTML = loading('Waiting for ' + esc(w.name) + '…');
       try { await siweLogin(w, { advertiser: true }); out.innerHTML = loading('Signed in…'); location.reload(); } catch (e) { out.innerHTML = siweErrorHtml(e); }
     });
+    mountEmail($('#email-slot'), emailCtx(() => location.reload()), { startedFrom: 'advertiser-signup.html' });
+    return;
+  }
+  if (!SESSION.advertiser_id && SESSION.kind === 'email') {   // email account: tick-box ToS, no wallet, no signature
+    const ctx = { api, esc, loading, errorBox };
+    m.innerHTML += stepBar(2, SU_STEPS) + '<div class="grid g2">' + emailTosCard(su, SESSION, ctx)
+      + '<div class="card"><h2>What you get</h2><p class="sub">No API key to store or leak: every write is authorised by your email session (1 hour, sign in again any time). A wallet is only needed to prepay.</p><table><tr><td class="muted">Minimum prepay</td><td class="m">' + usdc(su.min_prepay_atomic, 3) + '</td></tr><tr><td class="muted">Listings per account</td><td class="m">' + su.max_listings + '</td></tr><tr><td class="muted">Payment</td><td class="m">x402, test USDC on Base Sepolia, signed by any wallet</td></tr></table></div></div>';
+    $('#mk').onclick = () => createEmailAdvertiser(su, ctx);
     return;
   }
   if (!SESSION.advertiser_id) {
@@ -519,7 +530,7 @@ PAGES.advertiser = async m => {
     const [me, camps, ex, CAT_LABELS] = await Promise.all([api('/v1/advertisers/me'), api('/v1/advertisers/me/campaigns?all=1'), explorer(), getCats()]);
     m.querySelector('[aria-busy]').remove();
     const rows = camps.campaigns, K = camps.kpis, imp = rows.reduce((a, c) => a + c.impressions_30d, 0), spon = rows.reduce((a, c) => a + c.sponsored_impressions_30d, 0);
-    m.innerHTML += `<div class="grid g4">${kpi('Balance', usdc(me.balance_atomic, 4), me.created_via === 'self_serve' ? 'self-serve · wallet ' + short(me.wallet) : 'API-key account', 1)}${kpi('Impressions (30d)', num(imp), num(spon) + ' sponsored', 2)}${kpi('Clicks (30d)', num(K.clicks_30d), 'verified, tracked links', 3)}${kpi('Spend (30d)', usdc(K.spend_30d_atomic, 4), 'lifetime ' + usdc(me.spend_atomic, 4), 4)}</div>
+    m.innerHTML += `<div class="grid g4">${kpi('Balance', usdc(me.balance_atomic, 4), me.created_via === 'self_serve' ? (me.wallet ? 'self-serve · wallet ' + short(me.wallet) : 'self-serve · email account') : 'API-key account', 1)}${kpi('Impressions (30d)', num(imp), num(spon) + ' sponsored', 2)}${kpi('Clicks (30d)', num(K.clicks_30d), 'verified, tracked links', 3)}${kpi('Spend (30d)', usdc(K.spend_30d_atomic, 4), 'lifetime ' + usdc(me.spend_atomic, 4), 4)}</div>
     <div class="card mt"><div class="row sp"><h2>Campaigns</h2><a class="btn ghost sm" href="campaigns.html">Manage</a></div>${rows.length ? `<table><tr><th>Listing</th><th>Category</th><th>State</th><th>Bid</th><th>Impressions</th><th>Clicks</th><th>Spend (30d)</th><th>Cap</th></tr>${rows.map(c => `<tr><td><a href="campaign-detail.html?lid=${encodeURIComponent(c.listing_id)}"><b>${esc(c.name)}</b></a><div class="muted mono" style="font-size:11px">${esc(c.address)}</div></td><td>${esc(CAT_LABELS[c.category] || '—')}</td><td>${st(c.state)}</td><td class="m">${c.bid_atomic}</td><td class="m">${num(c.impressions_30d)}</td><td class="m">${num(c.clicks_30d)}</td><td class="m">${usdc(c.spend_30d_atomic, 4)}</td><td class="m">${c.spend_cap ? usdc(c.spend_cap.spend_cap_atomic, 4) + (c.spend_cap.reached_at ? ' · reached' : '') : '—'}</td></tr>`).join('')}</table>` : empty('No listings yet', 'Add a listing to start.', '<a class="btn" href="advertiser-signup.html#listing">Add a listing</a>')}</div>
     <div class="card mt"><h2>Ledger</h2>${me.ledger.length ? `<table><tr><th>When</th><th>Kind</th><th>Amount</th><th>Transaction</th></tr>${me.ledger.map(l => `<tr><td class="muted">${when(l.created_at)}</td><td>${esc(String(l.kind).replaceAll('_', ' '))}</td><td class="m">${l.delta_atomic >= 0 ? '+' : ''}${usdc(l.delta_atomic, 4)}</td><td class="m">${txLink(ex, l.settle_tx)}</td></tr>`).join('')}</table>` : '<p class="muted">No ledger entries yet.</p>'}</div>`;
   } catch (e) { m.querySelector('[aria-busy]')?.remove(); m.innerHTML += errorBox(e); }
@@ -533,6 +544,12 @@ PAGES.advertiser = async m => {
     return;
   }
   if (PAGE === 'signin') {
+    addEventListener('hashchange', () => { if (emailLinkInHash()) location.reload(); });   // a link opened in the tab that already shows sign-in
+    const link = takeEmailLink();   // #verify= / #reset= from the emailed link (stripped from the URL at once)
+    if (link) {
+      const l = $('#signin-copy') || $('.auth .l > div:last-of-type'), r = $('#signin-preview') || $('.auth .r > div:last-of-type');
+      renderEmailLink(l, r, link, emailCtx(s => location.replace(redirectAfterEmail(s)))); return;
+    }
     try { await loadSession(); } catch (e) { console.error(e); }
     if (SESSION) { location.replace('overview.html'); return; }
     return PAGES.signin().catch(e => console.error(e));
