@@ -2,6 +2,7 @@
 const PAGE = document.currentScript?.dataset.page || document.querySelector('script[data-page]').dataset.page;
 const qs = new URLSearchParams(location.search);
 import { mountEmail, renderEmailLink, takeEmailLink, emailLinkInHash, redirectAfterEmail, emailTosCard, createEmailAdvertiser, PREPAY_NOTE } from './email.js';
+import { mountApiKeyCard } from './apikey.js';
 import { listWallets, onWallets, rememberWallet, rememberedWallet, walletForAddress, renderWalletList, noWalletHtml, checkStoredWallet, connectAndCompare, rememberWalletFor } from './wallet.js';
 const CFG = window.BOTINY_CONFIG;
 for (const k of ['api', 'mode']) if (qs.has(k)) localStorage.setItem('botiny.' + k, qs.get(k));
@@ -110,7 +111,7 @@ async function unlinkAdvertiser() {
   catch (e) { alert((e.code === 'not_linked' ? 'No wallet is linked to this advertiser. ' : '') + e.message + (e.code ? ` (${e.code})` : '')); }
 }
 const isAdv = () => !!(SESSION?.roles?.includes('advertiser') && SESSION?.advertiser_id);
-const roleLabel = (r) => r === 'agent_owner' ? 'publisher' : String(r).replaceAll('_', ' ');
+const roleLabel = (r) => r === 'agent_owner' || r === 'publisher' ? 'Publisher' : r === 'advertiser' ? 'Advertiser' : String(r).replaceAll('_', ' ');   // 'agent_owner' is the internal name of Publisher
 
 // ---------- BE-17: one role per sign-in, one stored wallet per email account ----------
 const ROLE_NAME = { agent_owner: 'Publisher', advertiser: 'Advertiser' };
@@ -271,6 +272,7 @@ PAGES.overview = async m => {
   <div class="card"><h2>Needs attention</h2>${attention(B, C, sugg.value)}</div></div>`;
   m.innerHTML += `<div class="grid g1 mt"><div class="card"><div class="row sp"><h2>My agents</h2><a class="btn ghost sm" href="agents.html">All agents</a></div>${B?.agents?.length ? `<table><tr><th>Agent</th><th>Queries</th><th>Spend</th><th>Status</th></tr>${B.agents.slice(0, 5).map(b => `<tr><td class="m"><a href="agent-detail.html?agent=${encodeURIComponent(agentPath(b))}">${esc(agentLabel(b))}</a></td><td>${num(b.queries_30d)}</td><td>${usdc(b.spend_30d_atomic, 3)}</td><td>${st(b.ban.status)}</td></tr>`).join('')}</table>` : '<p class="muted">No agents seen for this wallet yet.</p>'}</div>
 </div>`;
+  m.insertAdjacentHTML('beforeend', '<div class="card mt" id="apikey-card"></div>'); await mountApiKeyCard($('#apikey-card'), { api, esc, when });   // BE-18
 };
 // Earnings item (exact): {agent_wallet, held, review, vested, clawed_back, paid}; review = click-server review ('pending'), held = 14-day holdback ('vesting').
 function sumEarn(e) { const ws = e?.wallets || (e?.agent_wallet ? [e] : null); if (!ws) return null; const t = { held: 0, review: 0, vested: 0, clawed_back: 0, paid: 0, wallets: ws }; for (const w of ws) for (const k of ['held', 'review', 'vested', 'clawed_back', 'paid']) t[k] += Number(w[k] || 0); return t; }
@@ -605,6 +607,7 @@ PAGES.advertiser = async m => {
     m.innerHTML += `<div class="grid g4">${kpi('Balance', usdc(me.balance_atomic, 4), me.created_via === 'self_serve' ? (me.wallet ? 'self-serve · wallet ' + short(me.wallet) : 'self-serve · email account') : 'API-key account', 1)}${kpi('Impressions (30d)', num(imp), num(spon) + ' sponsored', 2)}${kpi('Clicks (30d)', num(K.clicks_30d), 'verified, tracked links', 3)}${kpi('Spend (30d)', usdc(K.spend_30d_atomic, 4), 'lifetime ' + usdc(me.spend_atomic, 4), 4)}</div>
     <div class="card mt"><div class="row sp"><h2>Campaigns</h2><a class="btn ghost sm" href="campaigns.html">Manage</a></div>${rows.length ? `<table><tr><th>Listing</th><th>Category</th><th>State</th><th>Bid</th><th>Impressions</th><th>Clicks</th><th>Spend (30d)</th><th>Cap</th></tr>${rows.map(c => `<tr><td><a href="campaign-detail.html?lid=${encodeURIComponent(c.listing_id)}"><b>${esc(c.name)}</b></a><div class="muted mono" style="font-size:11px">${esc(c.address)}</div></td><td>${esc(CAT_LABELS[c.category] || '—')}</td><td>${st(c.state)}</td><td class="m">${c.bid_atomic}</td><td class="m">${num(c.impressions_30d)}</td><td class="m">${num(c.clicks_30d)}</td><td class="m">${usdc(c.spend_30d_atomic, 4)}</td><td class="m">${c.spend_cap ? usdc(c.spend_cap.spend_cap_atomic, 4) + (c.spend_cap.reached_at ? ' · reached' : '') : '—'}</td></tr>`).join('')}</table>` : empty('No listings yet', 'Add a listing to start.', '<a class="btn" href="advertiser-signup.html#listing">Add a listing</a>')}</div>
     <div class="card mt"><h2>Ledger</h2>${me.ledger.length ? `<table><tr><th>When</th><th>Kind</th><th>Amount</th><th>Transaction</th></tr>${me.ledger.map(l => `<tr><td class="muted">${when(l.created_at)}</td><td>${esc(String(l.kind).replaceAll('_', ' '))}</td><td class="m">${l.delta_atomic >= 0 ? '+' : ''}${usdc(l.delta_atomic, 4)}</td><td class="m">${txLink(ex, l.settle_tx)}</td></tr>`).join('')}</table>` : '<p class="muted">No ledger entries yet.</p>'}</div>`;
+    m.insertAdjacentHTML('beforeend', '<div class="card mt" id="apikey-card"></div>'); await mountApiKeyCard($('#apikey-card'), { api, esc, when, role: 'advertiser' });   // BE-18
   } catch (e) { m.querySelector('[aria-busy]')?.remove(); m.innerHTML += errorBox(e); }
 };
 

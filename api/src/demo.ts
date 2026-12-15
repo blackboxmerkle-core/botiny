@@ -135,7 +135,7 @@ async function botinyRecommend(query: string, sessionId: string) {
   const acct = await payer(); if (!acct) throw new Error("demo payer not configured");
   const params = { query: String(query).slice(0, 300), k: 8 };
   const r = await paidFetch(`${LOCAL}/v1/recommend`, "/v1/recommend", params, JSON.stringify(params), { account: acct, networks: ["base-sepolia"], maxAmount: MAX_PER_PAYMENT,
-    headers: { "X-Agent-Id": PROVIDER.agent_id, "X-Agent-Channel": "chat", "user-agent": "botiny-demo-chat/1 (session " + sessionId.slice(0, 8) + ")" } });
+    headers: { ...(process.env.DEMO_PUBLISHER_KEY ? { "X-Botiny-Key": process.env.DEMO_PUBLISHER_KEY } : {}), "X-Agent-Id": PROVIDER.agent_id, "X-Agent-Channel": "chat", "user-agent": "botiny-demo-chat/1 (session " + sessionId.slice(0, 8) + ")" } });
   const body: any = await r.res.json().catch(() => ({}));
   const xpr = r.res.headers.get("x-payment-response");
   const pr = xpr ? JSON.parse(Buffer.from(xpr, "base64").toString("utf8")) : null;

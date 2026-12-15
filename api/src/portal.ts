@@ -11,6 +11,7 @@ import { pool } from "./db";
 import { sha256 } from "./canonical";
 import { CHAINS } from "./chains";
 import { audit } from "./wallets";
+import { userKeyFrom, roleOfKey, lookupUserKey } from "./apikeys-store";
 import { advertiserByKey, balanceOf, setBid, setIncentive } from "./market";
 import { currentSettings } from "./settings";
 import { activeBans, clientIp } from "./bans";
@@ -98,7 +99,7 @@ export async function verifySiwe(req: express.Request, message: unknown, signatu
 }
 
 // ---------- sessions ----------
-export interface Session { address: string; roles: string[]; chain_id: number; expires_at: string; token_hash: string; via: "cookie" | "bearer" }
+export interface Session { address: string; roles: string[]; chain_id: number; expires_at: string; token_hash: string; via: "cookie" | "bearer" | "api_key" }
 function readCookie(req: express.Request, name: string) {
   for (const p of String(req.headers.cookie ?? "").split(";")) { const [k, ...v] = p.trim().split("="); if (k === name) return decodeURIComponent(v.join("=")); }
   return null;
@@ -118,6 +119,19 @@ export function requireSession(role?: string): express.RequestHandler {
       if (s.via === "cookie" && req.method !== "GET" && !req.get("X-Botiny-Client")) return res.status(403).json({ error: "X-Botiny-Client header required for cookie-authenticated writes", code: "csrf" });
       if (role && !s.roles.includes(role)) return res.status(403).json({ error: `you are signed in as ${s.roles.map(x => ROLE_LABEL[x] ?? x).join(" + ")}; sign out and sign in as ${ROLE_LABEL[role] ?? role} to use this`, code: "wrong_role", role_needed: ROLE_LABEL[role] ?? role });
       res.locals.session = s; next();
+    } catch (e) { fail(res, e); }
+  };
+}
+/** Publisher API auth (BE-18): a publisher API key (Authorization: Bearer bk_pub_... or X-Botiny-Key) acts as that user's
+ *  Publisher session for /v1/agents/me/* reads and appeals; otherwise a normal signed-in session is required. */
+export function requirePublisher(): express.RequestHandler {
+  const sess = requireSession(PUBLISHER_ROLE);   // a signed-in session must have chosen Publisher at sign-in
+  return async (req, res, next) => {
+    try {
+      const k = userKeyFrom(req); if (!k) return sess(req, res, next);
+      if (roleOfKey(k) !== "publisher") return res.status(403).json({ error: "this is an advertiser API key; the publisher API needs a publisher key (bk_pub_...)", code: "publisher_key_required" });
+      const u = await lookupUserKey(k); if (!u || u.role !== "publisher") return res.status(401).json({ error: "unknown, replaced or revoked publisher API key", code: "publisher_key_invalid" });
+      res.locals.session = { address: u.principal, roles: ["agent_owner"], chain_id: 84532, expires_at: "", token_hash: "", via: "api_key" } satisfies Session; next();
     } catch (e) { fail(res, e); }
   };
 }
@@ -468,7 +482,7 @@ export function portalRouter() {
   }));
 
   // --- agent owner ---
-  r.get("/v1/agents/me", requireSession(PUBLISHER_ROLE), h(async (_req, res) => {
+  r.get("/v1/agents/me", requirePublisher(), h(async (_req, res) => {
     const s: Session = res.locals.session; const W = await ownedWallets(s.address);
     const agents = await q(`SELECT r.agent_id, array_agg(DISTINCT lower(r.payer)) paying_wallets, array_agg(DISTINCT r.payment_network) FILTER (WHERE r.payment_network IS NOT NULL) chains,
         count(*) FILTER (WHERE r.received_at > now() - interval '30 days')::int queries_30d,
@@ -500,7 +514,7 @@ export function portalRouter() {
     if (!cur) await q("INSERT INTO agent_owner_wallets(wallet, owner_address) VALUES ($1,$2)", [v.address, s.address]);
     res.status(cur ? 200 : 201).json({ owner: s.address, wallet: v.address, wallets: await ownedWallets(s.address) });
   }));
-  r.get("/v1/agents/me/:agent_id/stats", requireSession(PUBLISHER_ROLE), h(async (req, res) => {
+  r.get("/v1/agents/me/:agent_id/stats", requirePublisher(), h(async (req, res) => {
     const s: Session = res.locals.session, W = await ownedWallets(s.address), agent = String(req.params.agent_id);
     const range = String(req.query.range ?? "30d"); const R = RANGES[range]; if (!R) throw err(400, "range must be 24h|7d|30d", "validation", "range");
     await assertOwnsAgent(agent, W);
@@ -531,7 +545,7 @@ export function portalRouter() {
       clicks: { links: tot.links, total: tot.clicks, ctr_pct: tot.links ? Math.round(10000 * ranks.reduce((a, x) => a + x.ctr_pct * x.links / 100, 0) / tot.links) / 100 : 0, by_rank: ranks },
       earnings: { ...(await earningsFor(wallets)), frozen: ban.status === "banned" }, ban });
   }));
-  r.get("/v1/agents/me/:agent_id/requests", requireSession(PUBLISHER_ROLE), h(async (req, res) => {
+  r.get("/v1/agents/me/:agent_id/requests", requirePublisher(), h(async (req, res) => {
     const s: Session = res.locals.session, W = await ownedWallets(s.address), agent = String(req.params.agent_id);
     await assertOwnsAgent(agent, W);
     const p: any[] = agent === NONE ? [W] : [W, agent]; let w = `lower(r.payer)=ANY($1) AND ${agentFilter(agent, 2)}`;
@@ -559,7 +573,7 @@ export function portalRouter() {
     }
     res.json({ agent_id: agent === NONE ? null : agent, requests: items, next_cursor: next });
   }));
-  r.post("/v1/agents/:agent_id/appeal", requireSession(PUBLISHER_ROLE), h(async (req, res) => {
+  r.post("/v1/agents/:agent_id/appeal", requirePublisher(), h(async (req, res) => {
     const s: Session = res.locals.session, W = await ownedWallets(s.address), agent = String(req.params.agent_id);
     const msg = String(req.body?.message ?? "").trim(); if (msg.length < 10 || msg.length > 2000) throw err(400, "message 10..2000 chars", "validation", "message");
     await assertOwnsAgent(agent, W);

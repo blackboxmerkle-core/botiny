@@ -18,7 +18,10 @@ import { currentSettings } from "./settings";
 import { MARKET_LOCK, marketSeq, assertNonNegative, advertiserByKey, advertiserSummary, setBid, setIncentive, credit } from "./market";
 import { advertiserSignupRouter, enforceSpendCaps, topupGuard } from "./advertiser-signup";
 import { emailAuthRouter } from "./email-auth";
-import { portalRouter, suggestionsAdminRouter, sessionAdvertiser, sessionOf, listCampaigns, listingStats, createCampaign, rateLimit } from "./portal";
+import { apiKeyRouter } from "./apikeys";
+import { agentKeyGuard, userKeyFrom, roleOfKey, lookupUserKey } from "./apikeys-store";
+import { adminOverviewRouter } from "./admin-overview";
+import { portalRouter, suggestionsAdminRouter, sessionAdvertiser, sessionOf, advertiserOfWallet, listCampaigns, listingStats, createCampaign, rateLimit } from "./portal";
 import { payerFromHeader } from "./bans";
 import { recordSettlement } from "./reconcile";
 import { replayRow } from "./replay";
@@ -54,7 +57,7 @@ export function limit(name: string, perIpMin: number, perWalletMin?: number): ex
 export const TOPUP_MIN = 1000, TOPUP_MAX = 100_000; // 0.001 .. 0.1 test USDC per top-up
 
 export interface SearchExec { request_id: string; inp: RecommendInput; settings_version: number; settings: any; pay: any; tos: any; credit: { wallet: string } | null; price: bigint;
-  agent_id: string | null; channel?: string; client_req: { ip: string; ua: string; acceptLanguage: string } }
+  agent_id: string | null; channel?: string; publisher?: string | null; client_req: { ip: string; ua: string; acceptLanguage: string } }
 /** The single search transaction (serialized by MARKET_LOCK) shared by POST /v1/recommend and the MCP server: pin catalogue/market/
  *  settings, rank, log request + hash + impressions, debit credits (credit path) and advertisers, issue click links, assert no
  *  negative balance. Throws {insufficientCredit} if the credit balance raced below the price, pg 23505 on payment reuse. */
@@ -73,13 +76,13 @@ export async function executeSearch(o: SearchExec): Promise<{ out: any; click_li
     await client.query(
       `INSERT INTO requests(request_id,catalogue_seq,embedding_model,ranker_version,request_canonical,request_hash,
        response_canonical,response_hash,payer,payment_mode,payment_network,payment_amount_atomic,payment_ref,agent_id,settings_version,market_seq,
-       payment_chain_id,settle_via,tos_version,tos_hash,tos_proof,pay_to,payment_valid_before,payment_status,payment_method)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`,
+       payment_chain_id,settle_via,tos_version,tos_hash,tos_proof,pay_to,payment_valid_before,payment_status,payment_method,publisher_principal)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)`,
       [request_id, seq, EMBEDDING_MODEL, RANKER_VERSION, reqCanon, sha256(reqCanon), out.canonical, out.hash,
        pay.payer, pay.mode, pay.network, pay.amount.toString(), pay.ref, o.agent_id, settings_version, mseq,
        pay.chainId, pay.settle_via, tos.tos_version, tos.tos_hash, tos.proof, pay.payTo,
        pay.mode === "x402" ? Number((pay as any).payload?.payload?.authorization?.validBefore ?? 0) || null : null,   // always stored (needed to ever compensate)
-       credit ? "settled" : "verified", credit ? "credits" : "per_query"]);
+       credit ? "settled" : "verified", credit ? "credits" : "per_query", o.publisher ?? null]);
     if (credit) {   // atomic debit in the same transaction as the request log + impressions
       const d = await debitForQuery(client, credit.wallet, Number(price), request_id);
       if (!d) throw Object.assign(new Error("insufficient credit"), { insufficientCredit: true });
@@ -132,8 +135,10 @@ export function createApp() {
   app.use("/portal", portalStatic());                             // portal front end, same origin (no CORS)
   app.use("/dashboard", basicAuth(), dashboardRouter()); // HTTP basic auth (admin / DASHBOARD_PASSWORD)
   app.use("/dashboard", basicAuth(), suggestionsAdminRouter());   // listing-suggestion review (admin)
+  app.use("/admin", basicAuth(), adminOverviewRouter());          // admin overview: users, roles, calls, finance (same HTTP basic auth as /dashboard)
   app.use(demoRouter());                                           // public demo chat app (/demo) + its operator dashboard (/demo/admin)
   app.use(emailAuthRouter());                                      // email sign-up / sign-in (password + emailed link), beside SIWE
+  app.use(apiKeyRouter());                                         // the user's single API key (advertiser or publisher), from the dashboard
   app.use(portalRouter());                                         // human portal: SIWE, suggestions, agent-owner monitoring
   app.get("/v1/health", async (_q, r) => {
     const act = MODE === "mock" ? [] : await activeChains().catch(() => []);
@@ -156,7 +161,7 @@ export function createApp() {
     res.status(201).json(await insertListing(req.body));
   });
 
-  app.post("/v1/recommend", banGuard(), limit("recommend", 600, 300), async (req, res) => {   // limited BEFORE the payment gate
+  app.post("/v1/recommend", banGuard(), limit("recommend", 600, 300), agentKeyGuard(), async (req, res) => {   // limited BEFORE the payment gate
     const inp = normalizeInput(req.body);
     if (typeof inp === "string") return res.status(400).json({ error: inp });
     const { version: settings_version, settings } = await currentSettings();   // price + ranking rules pinned here
@@ -190,7 +195,7 @@ export function createApp() {
     res.locals.request_id = request_id;
     let out: any, click_links: any[] = [];
     try {
-      ({ out, click_links, creditAfter } = await executeSearch({ request_id, inp, settings_version, settings, pay, tos, credit, price, agent_id: agentId(req), channel: req.get("X-Agent-Channel"),
+      ({ out, click_links, creditAfter } = await executeSearch({ request_id, inp, settings_version, settings, pay, tos, credit, price, agent_id: agentId(req), channel: req.get("X-Agent-Channel"), publisher: res.locals.publisher ?? null,
         client_req: { ip: clientIp(req), ua: req.get("user-agent") ?? "", acceptLanguage: req.get("accept-language") ?? "" } }));
     } catch (e: any) {
       res.locals.error = String(e?.message ?? e);
@@ -279,6 +284,14 @@ export function createApp() {
   // ---------- Advertiser API (Authorization: Bearer <advertiser api key>) ----------
   const advAuth: express.RequestHandler = async (req, res, next) => {
     const m = /^Bearer (\S+)$/.exec(req.get("authorization") ?? "");
+    if (m && /^bk_(adv|pub)_/.test(m[1])) {   // the user's single API key (BE-18): only an advertiser key opens the advertiser API
+      if (roleOfKey(m[1]) !== "advertiser") return res.status(403).json({ error: "advertiser_key_required", message: "this is a publisher API key; the advertiser API needs an advertiser key (bk_adv_...)" });
+      const u = await lookupUserKey(m[1]);
+      if (!u) return res.status(401).json({ error: "api_key_invalid", message: "unknown, replaced or revoked advertiser API key" });
+      const adv = (await advertiserOfWallet(u.principal)) ?? u.advertiser_id;
+      if (!adv) return res.status(403).json({ error: "advertiser_account_missing", message: "this key's account has no advertiser account" });
+      res.locals.adv = adv; res.locals.adv_via = "user_key"; return next();
+    }
     const a = m && !m[1].startsWith("bts_") ? await advertiserByKey(m[1]) : null;
     if (!a) { const sa = await sessionAdvertiser(req); if (sa) { res.locals.adv = sa; res.locals.adv_via = "siwe"; return next(); } }
     if (!a) return res.status(401).json({ error: "advertiser_auth_required", message: "Advertiser authentication required: send an advertiser API key (Authorization: Bearer adv_...) or sign in (email or wallet session) to an account linked to an advertiser (POST /v1/advertisers/signup creates one)." });
@@ -353,7 +366,10 @@ export function createApp() {
   app.get("/v1/agents/me/earnings", async (req: any, res) => {
     try {
       if (!req.get("X-Agent-Signature")) {   // portal: SIWE session => earnings for the signed-in wallet + linked wallets
-        const s = await sessionOf(req);
+        let s: { address: string; roles: string[] } | null = await sessionOf(req);
+        const uk = s ? null : userKeyFrom(req);   // publisher API key (BE-18) = that publisher's earnings
+        if (uk) { const u = roleOfKey(uk) === "publisher" ? await lookupUserKey(uk) : null;
+          if (!u) return res.status(401).json({ error: "publisher_key_invalid", message: "earnings need a valid publisher API key (bk_pub_...), a portal session or a signed agent request" }); s = { address: u.principal, roles: ["agent_owner"] }; }
         if (s) {
           if (!s.roles.includes("agent_owner")) return res.status(403).json({ error: "you are signed in as advertiser; sign in as publisher to see earnings", code: "wrong_role", role_needed: "publisher" });
           const { ownedWallets } = await import("./portal"); const ws = await ownedWallets(s.address);
@@ -402,7 +418,7 @@ export function createApp() {
     } catch (e) { fail(res, e); }
   });
   // ---------- MCP server (streamable HTTP, stateless JSON) ----------
-  app.post("/mcp", banGuard(), limit("mcp", 600), async (req, res, next) => { try { (await import("./mcp")).mcpHandler(publicBase)(req, res, next); } catch (e) { next(e); } });
+  app.post("/mcp", banGuard(), limit("mcp", 600), agentKeyGuard(), async (req, res, next) => { try { (await import("./mcp")).mcpHandler(publicBase)(req, res, next); } catch (e) { next(e); } });
   app.get("/mcp", (_req, res) => { res.set("Allow", "POST").status(405).json({ error: "method_not_allowed", message: "this MCP endpoint is stateless: POST JSON-RPC messages (no SSE stream)" }); });
   app.delete("/mcp", (_req, res) => { res.set("Allow", "POST").status(405).json({ error: "method_not_allowed", message: "no sessions to terminate" }); });
   // ---------- Prepaid search credits (searcher agents) ----------

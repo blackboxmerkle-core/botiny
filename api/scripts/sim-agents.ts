@@ -84,7 +84,7 @@ async function step(agent: string) {
   if (spent(agent) + MAX_PER_PAYMENT > DAILY_BUDGET) { log(agent, "daily_budget_reached", { spent_atomic: spent(agent).toString() }); return; }
   const q = query(agent), k = 3 + Math.floor(Math.random() * 3);
   const t0 = Date.now();
-  const r = await payFetch(`${base}/v1/recommend`, "/v1/recommend", { query: q, k }, JSON.stringify({ query: q, k }), { "X-Agent-Id": agent });
+  const r = await payFetch(`${base}/v1/recommend`, "/v1/recommend", { query: q, k }, JSON.stringify({ query: q, k }), { "X-Agent-Id": agent, ...(process.env.SIM_PUBLISHER_KEY ? { "X-Botiny-Key": process.env.SIM_PUBLISHER_KEY } : {}) });
   const xpr = r.headers.get("x-payment-response");
   const pr = xpr ? decodeXPaymentResponse(xpr) : null;
   const body: any = await r.json().catch(() => ({}));
