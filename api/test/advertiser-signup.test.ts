@@ -12,6 +12,7 @@ import { resetTestDb } from "../src/seed";
 import { currentTos } from "../src/tos";
 import { _resetRateLimits } from "../src/portal";
 import { signupMessage, _setListingChecker, limits } from "../src/advertiser-signup";
+import { _setContractSigVerifier } from "../src/sigverify";
 import { createSiweMessage } from "viem/siwe";
 import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
 
@@ -167,4 +168,18 @@ test("category feeds relevance: a travel advertiser's listing matches a travel q
   assert.equal((await fetch(`${base}/v1/advertisers/me/listings/${ed}`, { method: "PUT", headers: { "content-type": "application/json", authorization: "Bearer " + tok }, body: JSON.stringify({ category: "mcp" }) }).then(J)).field, "category");
   assert.equal((await fetch(`${base}/v1/advertisers/me/listings/${hotel.listing_id}`, { method: "PUT", headers: { "content-type": "application/json", authorization: "Bearer " + tok }, body: JSON.stringify({ category: "food" }) }).then(J)).status, 404, "superseded version can no longer be edited");
   assert.equal((await get("/v1/categories")).categories.length, (await get("/v1/advertisers/signup")).categories.length);
+});
+
+test("smart-contract wallet: signs in and accepts the ToS through the on-chain (ERC-1271/6492) check", async () => {
+  const sw = privateKeyToAccount(generatePrivateKey()), blob = "0x" + "44".repeat(120);
+  try {
+    const { nonce } = await get("/v1/auth/siwe/nonce");
+    const message = createSiweMessage({ domain: host, address: sw.address, statement: "Sign in to Botiny (testnet).", uri: `http://${host}`, version: "1", chainId: 84532, nonce, issuedAt: new Date(), resources: ["botiny:role:advertiser"] });
+    const tos = await currentTos("advertiser"), issued_at = new Date().toISOString(), tosMsg = signupMessage(sw.address, { version: tos.version, sha256: tos.sha256 }, issued_at);
+    _setContractSigVerifier(async a => a.address.toLowerCase() === sw.address.toLowerCase() && a.signature === blob && (a.message === message || a.message === tosMsg));
+    const s = await post("/v1/auth/siwe/verify", { message, signature: blob }); assert.equal(s.status, 200);
+    assert.equal((await post("/v1/advertisers/signup", { tos_sha256: tos.sha256, issued_at, signature: "0x" + "55".repeat(120) }, s.session_token)).error, "bad_signature");
+    const ok = await post("/v1/advertisers/signup", { tos_sha256: tos.sha256, issued_at, signature: blob, name: "Smart Wallet Co" }, s.session_token);
+    assert.equal(ok.status, 201); assert.equal(ok.created, true); assert.equal(ok.wallet, sw.address.toLowerCase());
+  } finally { _setContractSigVerifier(null); }
 });

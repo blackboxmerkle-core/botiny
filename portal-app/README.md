@@ -15,10 +15,10 @@ open http://localhost:8080/signin.html
 - **Sample mode** shows the static mockup content with a banner and makes no network calls.
 
 ## Auth
-- SIWE (EOA `personal_sign`) via `window.ethereum`. The message is built from `GET /v1/auth/siwe/nonce` (domain, uri, chain, statement).
+- SIWE (`personal_sign`). Wallets are found with EIP-6963 (`assets/wallet.js`; falls back to `window.ethereum` when nothing announces itself) and listed by name on sign-in and advertiser sign-up step 1; top-up and the ToS signature reuse the wallet that holds the session address. With no wallet the page says so plainly (mobile gets wallet-app links). `[data-email-slot]` marks where the email sign-up option goes; adding an element with `data-email-signin` switches the 'sign up with email instead' wording on. The message is built from `GET /v1/auth/siwe/nonce` (domain, uri, chain, statement).
 - The session uses the HttpOnly cookie. The `bts_` token from the verify response is also kept in `sessionStorage` and sent as `Bearer` as a fallback; if your threat model prefers cookie-only, remove that.
 - Every non-GET request sends `X-Botiny-Client: portal` (CSRF).
-- Smart-contract wallets are not supported; the sign-in screen says so.
+- Smart-contract wallets (ERC-1271, and ERC-6492 for undeployed ones) are verified server-side with viem's public client on a testnet RPC for the chain in the signed message (`api/src/sigverify.ts`; `CONTRACT_SIG_VERIFY=off` disables the RPC call for hermetic tests). Only wallets that expose an injected / EIP-6963 provider can sign in from this page; WalletConnect is not offered.
 
 ## Tests
 - `test_fixtures.py` renders every live page against contract-shaped fixtures (Playwright route mocks).

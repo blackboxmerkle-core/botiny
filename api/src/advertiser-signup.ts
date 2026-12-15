@@ -2,7 +2,8 @@
 // advertiser ToS with a signed message, adds its own listing (URL checked: public host, robots.txt, live) and sets an optional
 // spend cap. Everything after sign-up reuses the existing paths (advAuth session branch, createCampaign, x402 top-up).
 import express from "express";
-import { getAddress, verifyMessage } from "viem";
+import { getAddress } from "viem";
+import { verifyWalletSignature } from "./sigverify";
 import { pool } from "./db";
 import { sha256 } from "./canonical";
 import { audit } from "./wallets";
@@ -59,8 +60,8 @@ export async function signupAdvertiser(s: Session, ip: string, b: any) {
   if (isNaN(t) || Math.abs(Date.now() - t) > SIGNUP_WINDOW_MS) throw err(400, "issued_at must be an ISO time within 10 minutes of now", "validation", "issued_at");
   const message = signupMessage(s.address, tos, issued);
   const sig = String(b?.signature ?? "");
-  if (!/^0x[0-9a-fA-F]{130,}$/.test(sig)) throw err(400, "signature (personal_sign of the ToS acceptance message) required", "bad_signature", "signature");
-  let ok = false; try { ok = await verifyMessage({ address: getAddress(s.address), message, signature: sig as `0x${string}` }); } catch { ok = false; }
+  if (!/^0x[0-9a-fA-F]{130,16384}$/.test(sig)) throw err(400, "signature (personal_sign of the ToS acceptance message) required", "bad_signature", "signature");
+  const ok = await verifyWalletSignature({ address: getAddress(s.address), message, signature: sig, chainId: s.chain_id });
   if (!ok) throw err(401, "signature does not match the signed-in wallet and the ToS acceptance message", "bad_signature", "signature");
   let name = typeof b?.name === "string" ? b.name.trim() : "";
   if (name.length > 60) throw err(400, "name <=60 chars", "validation", "name");
