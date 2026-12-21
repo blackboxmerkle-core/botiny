@@ -247,6 +247,10 @@ export function advertiserSignupRouter(advAuth: express.RequestHandler) {
   r.get("/v1/advertisers/signup", h(async (req, res) => { res.json(await signupInfo(pub(req))); }));
   r.post("/v1/advertisers/signup", requireSession(), h(async (req, res) => {
     const out = await signupAdvertiser(res.locals.session, clientIp(req), req.body);
+    if (out.status === 201 && (out.body as any)?.advertiser_id) {   // preview: one-time testnet starter credit (STARTER_CREDIT_ATOMIC; off by default)
+      const sc = await (await import("./workbench")).grantStarterCredit((out.body as any).advertiser_id).catch((e: any) => { console.error("starter credit", e?.message ?? e); return null; });
+      if (sc) (out.body as any).starter_credit = sc;
+    }
     res.status(out.status).json(out.body);
   }));
   r.post("/v1/advertisers/me/listings", advAuth, h(async (req, res) => {

@@ -107,7 +107,8 @@ async function useToken(token: unknown, purpose: "verify" | "reset") {
   return r.account_id as string;
 }
 const sendVerify = async (req: express.Request, a: { account_id: string; email: string }, pendingHash: string) => {
-  const link = linkFor(req, "verify", await newToken(a.account_id, "verify", pendingHash));
+  const token = await newToken(a.account_id, "verify", pendingHash), link = linkFor(req, "verify", token);
+  if (emailMode() === "test_log" && !mailerOverride) (req as any).previewConfirm = { token, link };   // preview: no mail transport, so the browser confirms at once
   await deliver({ to: a.email, purpose: "verify", link, subject: "Confirm your Botiny email",
     text: "Confirm this email address to finish creating your Botiny account (testnet). Open the link and enter the password you chose:\n\n" + link + "\n\nThe link works once and expires in 24 hours. If you did not sign up, ignore this email: nothing happens without the password." });
 };
@@ -135,12 +136,17 @@ async function startSession(req: express.Request, res: express.Response, account
 /** Same-origin browser writes only: these routes set cookies, so require the portal's CSRF header like other cookie writes. */
 const clientHeader: express.RequestHandler = (req, res, next) => req.get("X-Botiny-Client") ? next() : void res.status(403).json({ error: "X-Botiny-Client header required", code: "csrf" });
 const GENERIC_SENT = { ok: true, message: "If that address can be used, we've sent an email with a link. Check your inbox (and spam)." };
+/** Preview / test mode only (EMAIL_TEST_MODE=1 and no Resend or SMTP sender): no email can be delivered, so the sign-up answer carries the
+ *  confirmation token and the sign-up form shows "Confirm account now (preview mode)". The confirm step still needs the password typed
+ *  in that sign-up. With a real sender configured this never happens. */
+const sentBody = (req: express.Request) => (req as any).previewConfirm ? { ...GENERIC_SENT, preview_mode: true,
+  message: "Preview mode: no email is sent on this testnet server. Confirm your account right here.", preview_confirm: (req as any).previewConfirm } : GENERIC_SENT;
 
 export function emailAuthRouter() {
   const r = express.Router();
   r.get("/v1/auth/email/config", (_req, res) => { const mode = emailMode();
-    res.json({ enabled: mode !== "disabled", mode, test_mode: mode === "test_log", password_min: PASSWORD_MIN,
-      ...(mode === "test_log" ? { notice: "Test mode: no email is sent. Links are written to the server log only." } : {}) }); });
+    res.json({ enabled: mode !== "disabled", mode, test_mode: mode === "test_log", preview_confirm: mode === "test_log", password_min: PASSWORD_MIN,
+      ...(mode === "test_log" ? { notice: "Preview mode: no email is sent. After creating an account you confirm it right here with one click." } : {}) }); });
 
   r.post("/v1/auth/email/signup", clientHeader, h(async (req, res) => {
     if (emailMode() === "disabled" && !mailerOverride) throw err(503, "email sign-up is not configured on this server", "email_disabled");
@@ -150,14 +156,14 @@ export function emailAuthRouter() {
     const hash = await hashPassword(pw);   // hashed even for existing addresses so timing does not reveal them
     if (existing) {   // same answer as a new sign-up (no account enumeration); the inbox owner learns what happened
       if (existing.email_verified_at) await sendExists(existing); else await sendVerify(req, existing, hash);   // a new link bound to THIS password
-      return res.status(202).json(GENERIC_SENT);
+      return res.status(202).json(sentBody(req));
     }
     const account_id = "acc_" + randomBytes(8).toString("hex");
     try { await q("INSERT INTO portal_accounts(account_id,email,email_norm,password_hash,signup_ip_hash) VALUES ($1,$2,$3,$4,$5)", [account_id, email, norm, hash, sha256("ip:" + ip).slice(0, 32)]); }
     catch (e: any) { if (e?.code === "23505") return res.status(202).json(GENERIC_SENT); throw e; }
     await audit("email:" + account_id, "email_signup", { account_id });
     await sendVerify(req, { account_id, email }, hash);
-    res.status(202).json(GENERIC_SENT);
+    res.status(202).json(sentBody(req));
   }));
 
   r.post("/v1/auth/email/verify", clientHeader, h(async (req, res) => {

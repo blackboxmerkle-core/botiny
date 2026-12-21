@@ -1,4 +1,6 @@
 import { demoRouter } from "./demo";
+import { callerOrigin } from "./origin";
+import { workbenchRouter } from "./workbench";
 import express from "express";
 import { randomUUID } from "node:crypto";
 import { pool } from "./db";
@@ -57,7 +59,7 @@ export function limit(name: string, perIpMin: number, perWalletMin?: number): ex
 export const TOPUP_MIN = 1000, TOPUP_MAX = 100_000; // 0.001 .. 0.1 test USDC per top-up
 
 export interface SearchExec { request_id: string; inp: RecommendInput; settings_version: number; settings: any; pay: any; tos: any; credit: { wallet: string } | null; price: bigint;
-  agent_id: string | null; channel?: string; publisher?: string | null; client_req: { ip: string; ua: string; acceptLanguage: string } }
+  agent_id: string | null; channel?: string; publisher?: string | null; client_req: { ip: string; ua: string; acceptLanguage: string; country?: string | null } }
 /** The single search transaction (serialized by MARKET_LOCK) shared by POST /v1/recommend and the MCP server: pin catalogue/market/
  *  settings, rank, log request + hash + impressions, debit credits (credit path) and advertisers, issue click links, assert no
  *  negative balance. Throws {insufficientCredit} if the credit balance raced below the price, pg 23505 on payment reuse. */
@@ -76,13 +78,14 @@ export async function executeSearch(o: SearchExec): Promise<{ out: any; click_li
     await client.query(
       `INSERT INTO requests(request_id,catalogue_seq,embedding_model,ranker_version,request_canonical,request_hash,
        response_canonical,response_hash,payer,payment_mode,payment_network,payment_amount_atomic,payment_ref,agent_id,settings_version,market_seq,
-       payment_chain_id,settle_via,tos_version,tos_hash,tos_proof,pay_to,payment_valid_before,payment_status,payment_method,publisher_principal)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)`,
+       payment_chain_id,settle_via,tos_version,tos_hash,tos_proof,pay_to,payment_valid_before,payment_status,payment_method,publisher_principal,caller_origin)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)`,
       [request_id, seq, EMBEDDING_MODEL, RANKER_VERSION, reqCanon, sha256(reqCanon), out.canonical, out.hash,
        pay.payer, pay.mode, pay.network, pay.amount.toString(), pay.ref, o.agent_id, settings_version, mseq,
        pay.chainId, pay.settle_via, tos.tos_version, tos.tos_hash, tos.proof, pay.payTo,
        pay.mode === "x402" ? Number((pay as any).payload?.payload?.authorization?.validBefore ?? 0) || null : null,   // always stored (needed to ever compensate)
-       credit ? "settled" : "verified", credit ? "credits" : "per_query", o.publisher ?? null]);
+       credit ? "settled" : "verified", credit ? "credits" : "per_query", o.publisher ?? null,
+       callerOrigin({ ip: o.client_req.ip, ua: o.client_req.ua, agent_id: o.agent_id, channel: o.channel ?? null, country: o.client_req.country ?? null })]);
     if (credit) {   // atomic debit in the same transaction as the request log + impressions
       const d = await debitForQuery(client, credit.wallet, Number(price), request_id);
       if (!d) throw Object.assign(new Error("insufficient credit"), { insufficientCredit: true });
@@ -196,7 +199,7 @@ export function createApp() {
     let out: any, click_links: any[] = [];
     try {
       ({ out, click_links, creditAfter } = await executeSearch({ request_id, inp, settings_version, settings, pay, tos, credit, price, agent_id: agentId(req), channel: req.get("X-Agent-Channel"), publisher: res.locals.publisher ?? null,
-        client_req: { ip: clientIp(req), ua: req.get("user-agent") ?? "", acceptLanguage: req.get("accept-language") ?? "" } }));
+        client_req: { ip: clientIp(req), ua: req.get("user-agent") ?? "", acceptLanguage: req.get("accept-language") ?? "", country: process.env.TRUST_CF_COUNTRY === "1" ? req.get("cf-ipcountry") ?? null : null } }));
     } catch (e: any) {
       res.locals.error = String(e?.message ?? e);
       if (e?.insufficientCredit)   // raced to zero: same 402 as an unpaid request
@@ -297,7 +300,8 @@ export function createApp() {
     if (!a) return res.status(401).json({ error: "advertiser_auth_required", message: "Advertiser authentication required: send an advertiser API key (Authorization: Bearer adv_...) or sign in (email or wallet session) to an account linked to an advertiser (POST /v1/advertisers/signup creates one)." });
     res.locals.adv = a.advertiser_id; next();
   };
-  app.use(advertiserSignupRouter(advAuth));   // self-serve sign-up (wallet session, no API key), own listings
+  app.use(advertiserSignupRouter(advAuth));
+  app.use(workbenchRouter(advAuth));   // test agents (free Gemini + real x402 queries + trace), publisher activity, trending, reach, starter credit   // self-serve sign-up (wallet session, no API key), own listings
   app.get("/v1/advertisers/me", advAuth, async (_req, res) => res.json(await advertiserSummary(res.locals.adv)));
   app.put("/v1/advertisers/me/listings/:lid/bid", advAuth, async (req, res) => {
     try { res.json(await setBid(String(req.params.lid), { bid_atomic: req.body?.bid_atomic }, "advertiser:" + res.locals.adv, res.locals.adv)); } catch (e) { fail(res, e); }

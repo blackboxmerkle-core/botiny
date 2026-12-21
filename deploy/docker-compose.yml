@@ -32,6 +32,7 @@ services:
       PORTAL_APP_DIR: /app/portal-app
       TRUST_PROXY: "loopback, uniquelocal"   # trust the Caddy hop (8402 is not published), so req.ip is the real visitor
       DEMO_SHOW_TX_META: "1"   # preview deployment: show the grey per-reply payment line (paid amount + basescan tx). Set "0" / unset in production.
+      STARTER_CREDIT_ATOMIC: "1000000"   # preview/testnet only: one-time 1.00 test USDC starter credit for new advertisers (admin_credit, no funds moved). Unset in production.
     command: ["npx", "tsx", "src/server.ts"]
     depends_on:
       postgres:

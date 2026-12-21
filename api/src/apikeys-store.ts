@@ -1,7 +1,7 @@
 // One API key per portal user (BE-18): storage, lookup and the agent-call guard. No portal imports (portal.ts uses this).
 // Roles: "advertiser" (portal role 'advertiser') and "publisher" (portal role 'agent_owner', shown to users as Publisher).
 import type express from "express";
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { pool } from "./db";
 import { sha256 } from "./canonical";
 
@@ -49,9 +49,22 @@ export const agentKeyRequired = () => process.env.AGENT_KEY_REQUIRED !== "0";
 /** Agent-call guard: a valid publisher key (X-Botiny-Key or Authorization: Bearer bk_pub_...) is mandatory and attributes the search to
  *  that publisher (res.locals.publisher). A missing, malformed, unknown/revoked or advertiser key is refused here, BEFORE the x402
  *  payment gate, so a refused call never takes a payment. There is no loopback exemption: the demo chat and sim agents send keys. */
+/** In-process attribution for the portal test agents (src/workbench.ts): the API calls its own /v1/recommend over loopback and
+ *  names the signed-in owner. The token is random per process, never logged or sent anywhere else, so outside callers cannot use it. */
+const INTERNAL_TOKEN = randomBytes(32).toString("hex");
+export const internalAttribution = (principal: string) => ({ "X-Botiny-Internal": INTERNAL_TOKEN, "X-Botiny-On-Behalf": principal });
+function internalPrincipal(req: express.Request): string | null {
+  const t = req.get("X-Botiny-Internal"), p = req.get("X-Botiny-On-Behalf");
+  if (!t || !p || t.length !== INTERNAL_TOKEN.length) return null;
+  const ip = req.socket?.remoteAddress ?? "";
+  if (!/^(::1|127\.0\.0\.1|::ffff:127\.0\.0\.1)$/.test(ip)) return null;
+  return timingSafeEqual(Buffer.from(t), Buffer.from(INTERNAL_TOKEN)) && /^(email:acc_[0-9a-f]{16}|0x[0-9a-f]{40}|service:[a-z0-9-]{1,40})$/.test(p) ? p : null;
+}
 export function agentKeyGuard(): express.RequestHandler {
   return async (req, res, next) => {
     try {
+      const ip = internalPrincipal(req);
+      if (ip) { res.locals.publisher = ip; (req as any).botinyPublisher = ip; return next(); }
       const k = userKeyFrom(req);
       if (k) {
         if (roleOfKey(k) === "advertiser") { res.locals.error = "advertiser key on agent call"; return void res.status(403).json({ error: "publisher_key_required", message: "agents must use a publisher API key (bk_pub_...); this is an advertiser key" }); }

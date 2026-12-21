@@ -3,6 +3,7 @@ const PAGE = document.currentScript?.dataset.page || document.querySelector('scr
 const qs = new URLSearchParams(location.search);
 import { mountEmail, renderEmailLink, takeEmailLink, emailLinkInHash, redirectAfterEmail, emailTosCard, createEmailAdvertiser, PREPAY_NOTE } from './email.js';
 import { mountApiKeyCard } from './apikey.js';
+import { mountPublisherActivity, mountTrending, mountReach, mountAudienceEstimate, renderTestAgentPage } from './workbench.js';
 import { listWallets, onWallets, rememberWallet, rememberedWallet, walletForAddress, renderWalletList, noWalletHtml, checkStoredWallet, connectAndCompare, rememberWalletFor } from './wallet.js';
 const CFG = window.BOTINY_CONFIG;
 for (const k of ['api', 'mode']) if (qs.has(k)) localStorage.setItem('botiny.' + k, qs.get(k));
@@ -138,6 +139,12 @@ function applyRoleNav() {
     if ((r === 'agent_owner' && t === 'Advertiser') || (r === 'advertiser' && /^(Agent owner|Publisher)$/.test(t))) l.hidden = true;
   });
   if (r === 'advertiser') document.querySelectorAll('.side a[href="overview.html"]').forEach(a => a.hidden = true);
+  // Try-it links for both roles: the free-Gemini test agent console and the end-user demo
+  if (!document.querySelector('.side a[href="test-agent.html"]')) {
+    const help = [...document.querySelectorAll('.side .lbl')].find(l => l.textContent.trim() === 'Help');
+    const html = '<div class="lbl">Try it</div><a href="test-agent.html"' + (PAGE === 'test-agent' ? ' class="on"' : '') + '><i></i>Test agent console</a><a href="../demo/" target="_blank" rel="noopener"><i></i>End-user demo chat</a>';
+    if (help) help.insertAdjacentHTML('beforebegin', html); else document.querySelector('.side')?.insertAdjacentHTML('beforeend', html);
+  }
 }
 /** A page that belongs to the other role: say so plainly (the API refuses it too). */
 function roleGuard(m) {
@@ -633,5 +640,27 @@ PAGES.advertiser = async m => {
   try { await loadSession(); } catch (e) { m.innerHTML = errorBox(e); return; }
   if (!roleGuard(m)) return;
   try { await PAGES[PAGE]?.(m); } catch (e) { console.error(e); m.innerHTML += errorBox(e); }
+  try { await WB_HOOKS[PAGE]?.(m); } catch (e) { console.error(e); }
   walletBanner(m).catch(e => console.error(e));
 })();
+
+// ---------- workbench (test agents, publisher activity, trends, reach) ----------
+const wbCtx = () => ({ api, esc, when, loading, errorBox, header, role: sessRole(SESSION) === 'advertiser' ? 'advertiser' : 'publisher' });
+const slot = (m, where, id, pos = 'afterend') => { const t = typeof where === 'string' ? m.querySelector(where) : where; const html = '<div id="' + id + '" class="mt"></div>'; if (t) t.insertAdjacentHTML(pos, html); else m.insertAdjacentHTML('beforeend', html); return document.getElementById(id); };
+PAGES['test-agent'] = async m => {
+  m.innerHTML = '';
+  if (!needSession(m)) return;
+  if (sessRole(SESSION) === 'advertiser' && !isAdv()) return needAdv(m);
+  await renderTestAgentPage(m, wbCtx());
+};
+const WB_HOOKS = {
+  overview: async m => { if (SESSION && sessRole(SESSION) !== 'advertiser') await mountPublisherActivity(slot(m, '.grid', 'wb-pub'), wbCtx()); },
+  agents: async m => { if (SESSION && sessRole(SESSION) !== 'advertiser') await mountPublisherActivity(slot(m, '.top', 'wb-pub'), wbCtx()); },
+  advertiser: async m => { if (!isAdv()) return; const r = slot(m, '.grid.g4', 'wb-reach'); const t = slot(m, r, 'wb-trend'); await Promise.all([mountReach(r, wbCtx()), mountTrending(t, wbCtx())]); },
+  campaigns: async m => { if (!isAdv()) return; const r = slot(m, '.top', 'wb-reach'); const t = slot(m, null, 'wb-trend'); await Promise.all([mountReach(r, wbCtx()), mountTrending(t, wbCtx())]); },
+  'campaign-new': async m => {
+    if (!isAdv() || !m.querySelector('#cf')) return;
+    const [r, CATS] = await Promise.all([api('/v1/advertisers/me/campaigns?all=1'), getCats()]);
+    mountAudienceEstimate(slot(m, m.querySelector('#cf').closest('.grid') || '#cf', 'wb-aud'), wbCtx(), r.campaigns, CATS);
+  },
+};

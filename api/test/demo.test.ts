@@ -29,7 +29,7 @@ const post = (p: string, b: any, h: any = {}) => realFetch(base + p, { method: "
 test("demo page and config are public; admin needs operator auth", async () => {
   assert.equal((await realFetch(base + "/demo/")).status, 200);
   const c = await (await realFetch(base + "/demo/api/config")).json();
-  assert.equal(c.models.length, 3); assert.equal(c.paused, false); assert.equal(c.provider.agent_id, "demo-chat");
+  assert.equal(c.models.length, 4); assert.equal(c.paused, false); assert.equal(c.provider.agent_id, "demo-chat");
   assert.equal((await realFetch(base + "/demo/admin")).status, 401);
   assert.equal((await realFetch(base + "/demo/admin/api/stats")).status, 401);
   assert.equal((await realFetch(base + "/demo/admin", { headers: AUTH })).status, 200);

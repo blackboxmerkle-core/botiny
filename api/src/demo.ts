@@ -12,6 +12,7 @@ import { clientIp } from "./bans";
 import { paidFetch } from "./payclient";
 import { readFileSync } from "node:fs";
 import { DEMO_CATEGORIES, REAL_LISTINGS } from "./demo-real-catalog";
+import { geminiGenerate, textOf } from "./gemini";
 /** Per-reply payment line (paid amount + basescan tx) under the results: preview only. Production leaves it unset (off). */
 export const SHOW_TX_META = /^(1|true|on|yes)$/i.test(process.env.DEMO_SHOW_TX_META ?? "");
 
@@ -22,12 +23,12 @@ const USDC = "0x036CbD53842c5426634e7929541eC2318f3dCF7e";
 const RPC = process.env.DEMO_RPC_URL ?? "https://sepolia.base.org";
 const LOCAL = process.env.DEMO_LOCAL_URL ?? `http://127.0.0.1:${process.env.PORT ?? 8402}`;
 const MAX_PER_PAYMENT = 10_000n;   // 0.01 test USDC hard cap per query
-const GEMINI = "https://generativelanguage.googleapis.com/v1beta/models";
 
 export const MODELS: Record<string, { label: string; note: string; system: boolean }> = {
+  "gemini-3.5-flash-lite": { label: "Gemini 3.5 Flash-Lite", note: "default · fast, free", system: true },
+  "gemini-flash-lite-latest": { label: "Gemini Flash-Lite (latest)", note: "free, auto-updated", system: true },
   "gemini-3.1-flash-lite": { label: "Gemini 3.1 Flash-Lite", note: "fast, light", system: true },
-  "gemini-3.5-flash-lite": { label: "Gemini 3.5 Flash-Lite", note: "newest Flash-Lite", system: true },
-  "gemma-4-26b-a4b-it": { label: "Gemma 4 26B", note: "open model", system: false },
+  "gemma-4-26b-a4b-it": { label: "Gemma 4 26B", note: "open model (often busy)", system: false },
 };
 export const DEFAULT_SETTINGS = {
   paused: false,
@@ -76,6 +77,7 @@ async function event(e: { kind: string; session_id?: string | null; ip_hash?: st
 
 // ---------- wallets ----------
 let payerAcct: any = null;
+export async function demoPayer() { return payer(); }
 async function payer() {
   if (payerAcct) return payerAcct;
   const raw = process.env.DEMO_PAYER_PRIVATE_KEY; if (!raw) return null;
@@ -184,18 +186,9 @@ Read the USER's message first (it decides the topic), then the assistant's answe
 {"category": "<one of: ${DEMO_CATEGORIES.join(", ")}>", "query": "<4 to 10 plain keywords>"}
 query: the specific things the user wants, in everyday words the user would search with: the place, product, subject or task, Stay close to the USER's own wording and add at most one short synonym (for example "Lisbon holiday hotels"). Do not invent places, trails or attractions the user did not name. No filler words, no brand names unless the user named one. Use "software" only for coding, AI agents, apps and developer tools, "tech" for gadgets and electronics, and "other" if nothing fits. No prose, no code fences.`;
 async function gemini(model: string, contents: any[], system: string | null, maxTokens = 1024) {
-  const key = process.env.GEMINI_API_KEY; if (!key) throw new Error("GEMINI_API_KEY not set");
-  const body: any = { contents, generationConfig: { temperature: 0.6, maxOutputTokens: maxTokens } };
-  if (system) body.systemInstruction = { parts: [{ text: system }] };
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const r = await fetch(`${GEMINI}/${model}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body), signal: AbortSignal.timeout(45_000) });
-    const j: any = await r.json().catch(() => ({}));
-    if (r.ok) return j;
-    if ((r.status === 503 || r.status === 429) && attempt < 2) { await new Promise(ok => setTimeout(ok, 2500 * (attempt + 1))); continue; }
-    throw Object.assign(new Error(`model ${r.status}: ${String(j?.error?.message ?? "").slice(0, 160)}`), { upstream: r.status });
-  }
+  // busy / rate-limited / retired model => automatic fallback (src/gemini.ts); the reply is what matters to the visitor
+  return (await geminiGenerate(model, contents, system, maxTokens)).json;
 }
-const textOf = (c: any) => (c?.parts ?? []).filter((p: any) => p.text && !p.thought).map((p: any) => p.text).join("").trim();
 
 // ---------- pipeline helpers ----------
 const GREETING = /^(hi|hello|hey|yo|hola|howdy|thanks|thank you|thx|ok|okay|cool|nice|great|bye|goodbye|good (morning|evening|afternoon)|how are you|what'?s up|sup)\b[\s!.?,]*$/i;

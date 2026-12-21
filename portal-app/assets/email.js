@@ -1,7 +1,7 @@
 // Botiny portal: email sign-up / sign-in UI, the only way to sign in (BE-17). Plain ES module.
 // ctx = { api, esc, loading, errorBox, done(session), getRole(), needRole() }; link pages also get roleHtml(pre) and wireRole().
 // Every sign-in sends the role chosen on the page ('advertiser' | 'publisher'); nothing is defaulted. The confirmation / reset links are NEVER shown here: the server emails them
-// (or, in test mode, only writes them to its own log).
+// (or, in preview/test mode with no mail sender, the sign-up answer carries the token and the form offers a one-click confirm).
 const NEXT_KEY = 'botiny.email.next', ROLE_KEY = 'botiny.email.role';
 const ERR = {
   bad_credentials: 'Email or password is incorrect.',
@@ -40,7 +40,7 @@ export async function mountEmail(slot, ctx, { startedFrom = null } = {}) {
     return null;
   }
   slot.setAttribute('data-email-signin', ''); slot.className = 'card mt'; slot.style.cssText = 'padding:16px';
-  const test = cfg.test_mode ? '<div class="note" role="status" data-email-test><b>Test mode: no email is sent.</b> Confirmation links are written to the server log only, so only the server operator can finish a sign-up here.</div>' : '';
+  const test = cfg.test_mode ? '<div class="note" role="status" data-email-test><b>Preview mode: no email is sent.</b> Create an account, then confirm it right here with one click (testnet preview only).</div>' : '';
   slot.innerHTML = '<h2 style="margin:0 0 4px">Email</h2><p class="sub" style="margin:0 0 10px">Email and password. We email you a link once to confirm the address. After you sign in you connect your wallet once; it is stored against this email.</p>' + test
     + '<div class="chips mb mt" id="em-tabs" role="tablist"><span class="chip on" role="tab" data-tab="login">Sign in</span><span class="chip" role="tab" data-tab="signup">Create account</span><span class="chip" role="tab" data-tab="forgot">Forgot password</span></div>'
     + '<div id="em-body"></div>';
@@ -67,6 +67,18 @@ export async function mountEmail(slot, ctx, { startedFrom = null } = {}) {
           const r = await ctx.api('/v1/auth/email/signup', { method: 'POST', body: { email, password } });
           if (startedFrom) try { localStorage.setItem(NEXT_KEY, startedFrom); } catch { }
           try { const r0 = ctx.getRole?.(); if (r0) localStorage.setItem(ROLE_KEY, r0); else localStorage.removeItem(ROLE_KEY); } catch { }   // shown (not silently used) on the confirm-link page
+          if (r && r.preview_confirm && r.preview_confirm.token) {   // preview / test mode only: no email can be sent, so confirm right here
+            out.innerHTML = '<div class="note blue" role="status" data-preview-confirm><b>Preview mode: no email is sent on this testnet server.</b> Your account is ready to confirm. Choose <b>Advertiser</b> or <b>Publisher</b> above, then confirm to open your dashboard.</div><button class="btn mt" type="button" id="em-preview-confirm">Confirm account now (preview mode)</button><div id="em-pc-out" class="mt"></div>';
+            btn.disabled = false;
+            out.querySelector('#em-preview-confirm').onclick = async ev => {
+              const pc = out.querySelector('#em-pc-out'), role = ctx.getRole?.();
+              if (!role) { pc.innerHTML = '<div class="note red" role="alert">Choose <b>Advertiser</b> or <b>Publisher</b> above first.</div>'; ctx.needRole?.(); return; }
+              ev.target.disabled = true; pc.innerHTML = ctx.loading('Confirming…');
+              try { const s = await ctx.api('/v1/auth/email/verify', { method: 'POST', body: { token: r.preview_confirm.token, password, role } }); try { localStorage.removeItem(ROLE_KEY); } catch { } sessionStorage.setItem('botiny.bts', s.session_token); pc.innerHTML = ctx.loading('Confirmed. Opening your dashboard…'); ctx.done(s); }
+              catch (e) { ev.target.disabled = false; pc.innerHTML = fieldErr(form, e, ctx) || ''; }
+            };
+            return;
+          }
           sent(out, 'If the address can be used, we sent a link to confirm it. Open it in this browser and type your password again to finish. It works once and lasts 24 hours.'); form.reset(); btn.disabled = false; return;
         }
         await ctx.api('/v1/auth/email/reset/request', { method: 'POST', body: { email } });
