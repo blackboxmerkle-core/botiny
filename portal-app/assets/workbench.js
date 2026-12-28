@@ -110,7 +110,7 @@ const TA_CSS = '<style id="ta-css">'
   + '.ta-wrap{display:flex;flex-direction:column;gap:14px;min-width:0;max-width:100%}.ta-wrap *{min-width:0}.ta-wrap .card{min-width:0;max-width:100%}'
   + '.ta-bar{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;padding:12px 16px}.ta-bar .k{border-right:1px solid var(--line,#e5e7eb);padding-right:10px}.ta-bar .k:last-child{border-right:0}'
   + '.ta-bar .l{font-size:11px;color:var(--mute,#6b7280)}.ta-bar .v{font:600 15px/1.3 "JetBrains Mono",ui-monospace,monospace;overflow-wrap:anywhere}'
-  + '.ta-log{min-height:320px;max-height:72vh;overflow-y:auto;overflow-x:hidden;border:1px solid var(--line,#e5e7eb);border-radius:12px;padding:14px;background:var(--bg2,#fafafa)}'
+  + '.ta-log{min-height:320px;overflow-x:hidden;border:1px solid var(--line,#e5e7eb);border-radius:12px;padding:14px;background:var(--bg2,#fafafa)}'
   + '.ta-turn{display:flex;margin:10px 0}.ta-turn.you{justify-content:flex-end}.ta-turn.agent{justify-content:flex-start}'
   + '.ta-bubble{max-width:92%;padding:10px 14px;border-radius:14px;overflow-wrap:anywhere;word-break:break-word}.ta-turn.agent .ta-bubble{width:92%;background:#fff;border:1px solid var(--line,#e5e7eb)}.ta-turn.you .ta-bubble{background:var(--blue);color:#fff}'
   + '.ta-cards{display:grid;gap:8px;margin-top:10px}.ta-card{border:1px solid var(--line,#e5e7eb);border-radius:12px;padding:10px 12px;background:#fff;overflow-wrap:anywhere}'
@@ -200,7 +200,7 @@ export async function renderTestAgentPage(m, ctx) {
   };
   const traceSummary = (t) => {
     const x = t.trace || {}, shown = (x.results || []).filter(r => r.shown), ad = shown.find(r => r.sponsored);
-    return 'Trace (folded): ' + (ad ? '1 sponsored ad (' + esc(ad.name) + ')' : 'no sponsored ad') + ' · ' + shown.filter(r => !r.sponsored).length + ' organic · Paid ' + (x.payment?.paid ? U(x.payment.amount_atomic) : '0')
+    return 'Trace: ' + (ad ? '1 sponsored ad (' + esc(ad.name) + ')' : 'no sponsored ad') + ' · ' + shown.filter(r => !r.sponsored).length + ' organic · Paid ' + (x.payment?.paid ? U(x.payment.amount_atomic) : '0')
       + (ad ? ' · View ' + U(ad.advertiser_pays.per_view_atomic) + ' · Click ' + U(ad.advertiser_pays.per_click_atomic) + ' · Sale ' + U(ad.advertiser_pays.per_sale_atomic) : '')
       + ' — <span class="lbl-show">Show trace</span><span class="lbl-hide">Hide trace</span>';
   };
@@ -237,7 +237,7 @@ export async function renderTestAgentPage(m, ctx) {
       const el = bubble('agent', md(esc, t.reply) + cardsHtml(t) + traceHtml(t) + '<div class="ta-meta">' + (t.trace?.payment?.paid ? 'Agent paid ' + U(t.trace.payment.amount_atomic) + ' for this query · ' : '') + esc(t.model?.used || 'no model') + '</div>');
       wire(el, t);
       hist.push({ role: 'user', text }, { role: 'model', text: t.reply }); hist = hist.slice(-8);
-      el.scrollIntoView({ block: 'nearest' }); log.scrollTop = el.offsetTop - log.offsetTop - 8;
+      el.scrollIntoView({ block: 'start', behavior: 'smooth' });
       renderBar(); startPoll();
     } catch (e) { wait.innerHTML = errorBox(e, false); }
     form.querySelector('button').disabled = false; input.focus();
