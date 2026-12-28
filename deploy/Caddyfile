@@ -36,3 +36,33 @@ preview.botiny.blackboxmerkle.xyz {
 http://77.216.191.89 {
 	import botiny_site
 }
+
+# chatdemo.botiny.blackboxmerkle.xyz: the end-user demo chat only.
+# / opens the demo chat; /demo/*, tracked click links (/c/*, /r/*) and the demo's
+# /docs/ link are served; portal, /admin and the rest of the API are not exposed here.
+chatdemo.botiny.blackboxmerkle.xyz {
+	encode gzip
+	header -Server
+
+	@root path / /index.html
+	handle @root {
+		redir * /demo/ 302
+	}
+
+	@demo path /demo /demo/* /c/* /r/*
+	handle @demo {
+		reverse_proxy api:8402
+	}
+
+	@docs path /docs /docs/*
+	handle @docs {
+		root * /usr/share/caddy/website
+		@html path / *.html */
+		header @html Cache-Control "no-cache"
+		file_server
+	}
+
+	handle {
+		respond 404
+	}
+}
