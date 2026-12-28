@@ -105,6 +105,25 @@ export function mountAudienceEstimate(host, ctx, campaigns, cats) {
 }
 
 // ---------------- test agent console ----------------
+// Full-width chat first. Retrieved ads/recommendations are rendered inside each agent turn; the trace is folded under the turn.
+const TA_CSS = '<style id="ta-css">'
+  + '.ta-wrap{display:flex;flex-direction:column;gap:14px;min-width:0;max-width:100%}.ta-wrap *{min-width:0}.ta-wrap .card{min-width:0;max-width:100%}'
+  + '.ta-bar{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;padding:12px 16px}.ta-bar .k{border-right:1px solid var(--line,#e5e7eb);padding-right:10px}.ta-bar .k:last-child{border-right:0}'
+  + '.ta-bar .l{font-size:11px;color:var(--mute,#6b7280)}.ta-bar .v{font:600 15px/1.3 "JetBrains Mono",ui-monospace,monospace;overflow-wrap:anywhere}'
+  + '.ta-log{min-height:320px;max-height:72vh;overflow-y:auto;overflow-x:hidden;border:1px solid var(--line,#e5e7eb);border-radius:12px;padding:14px;background:var(--bg2,#fafafa)}'
+  + '.ta-turn{display:flex;margin:10px 0}.ta-turn.you{justify-content:flex-end}.ta-turn.agent{justify-content:flex-start}'
+  + '.ta-bubble{max-width:92%;padding:10px 14px;border-radius:14px;overflow-wrap:anywhere;word-break:break-word}.ta-turn.agent .ta-bubble{width:92%;background:#fff;border:1px solid var(--line,#e5e7eb)}.ta-turn.you .ta-bubble{background:var(--blue);color:#fff}'
+  + '.ta-cards{display:grid;gap:8px;margin-top:10px}.ta-card{border:1px solid var(--line,#e5e7eb);border-radius:12px;padding:10px 12px;background:#fff;overflow-wrap:anywhere}'
+  + '.ta-card.ad{border:1px solid #f0b429;border-left:4px solid #f0b429;background:#fffaf0}.ta-card .d{font-size:13px;color:#374151;margin:4px 0}'
+  + '.ta-pay{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.ta-pay span{font-size:11px;border-radius:99px;padding:2px 8px;background:var(--soft,#f1f3f7)}'
+  + '.ta-note{font-size:12px;color:var(--mute,#6b7280);border:1px dashed var(--line,#e5e7eb);border-radius:10px;padding:8px 10px;background:#fff}'
+  + '.ta-trace{margin-top:10px;border-top:1px solid var(--line,#e5e7eb);padding-top:8px}.ta-trace>summary{cursor:pointer;font-size:12px;color:var(--blue);list-style:none;overflow-wrap:anywhere}.ta-trace>summary::-webkit-details-marker{display:none}'
+  + '.ta-trace>summary::before{content:"▸ "} .ta-trace[open]>summary::before{content:"▾ "}.ta-trace[open]>summary .lbl-show{display:none}.ta-trace:not([open])>summary .lbl-hide{display:none}'
+  + '.ta-trace .body{margin-top:8px;max-height:520px;overflow:auto;font-size:13px}.ta-trace table{width:100%;table-layout:fixed}.ta-trace td,.ta-trace th{overflow-wrap:anywhere;word-break:break-word}'
+  + '.ta-meta{font-size:11px;color:var(--mute,#6b7280);margin-top:6px}'
+  + '@media(max-width:900px){.ta-bar{grid-template-columns:repeat(3,minmax(0,1fr))}.ta-turn.agent .ta-bubble{width:100%;max-width:100%}}'
+  + '</style>';
+
 export async function renderTestAgentPage(m, ctx) {
   const { api, esc, header, loading, errorBox, role } = ctx;
   const id = new URLSearchParams(location.search).get('agent');
@@ -121,63 +140,109 @@ export async function renderTestAgentPage(m, ctx) {
     } catch (e) { m.querySelector('[aria-busy]')?.remove(); m.innerHTML += errorBox(e); }
     return;
   }
-  m.innerHTML = header('Test agent console', 'Ask anything. The agent pays Botiny per query (test USDC), answers with a free Gemini model and presents the ads it got.', '<a class="btn ghost" href="' + home + '">Back to dashboard</a>') + loading();
+  m.innerHTML = header('Test agent console', 'Ask anything. The agent pays Botiny per query (test USDC), answers with a free Gemini model and presents the ads and recommendations it got right in the chat.', '<a class="btn ghost" href="' + home + '">Back to dashboard</a>') + loading();
   let ag, cfg;
   try { [ag, cfg] = await Promise.all([api('/v1/test-agents/' + encodeURIComponent(id)), api('/v1/workbench/config')]); ag = ag.agent; } catch (e) { m.querySelector('[aria-busy]')?.remove(); m.innerHTML += errorBox(e); return; }
   m.querySelector('[aria-busy]')?.remove();
-  m.insertAdjacentHTML('beforeend', '<div class="grid g2" style="align-items:start"><div class="card" id="ta-chat"><div class="row sp"><h2 style="margin:0">' + esc(ag.name) + '</h2><span class="muted mono" style="font-size:11px">' + esc(ag.x_agent_id) + '</span></div>'
-    + (ag.listing ? '<p class="sub">Testing promotion <b>' + esc(ag.listing.name) + '</b>. Ask something its customers would ask: the suggestions below are a good start.</p>' : '<p class="sub">Your free test agent. Its queries count as your agent\'s on your Publisher dashboard.</p>')
-    + '<div class="row" style="gap:8px;margin-bottom:8px"><label class="muted" style="font-size:12px">Model</label><select id="ta-model" style="width:auto">' + cfg.models.map(x => '<option' + (x === cfg.default_model ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select><span class="muted" style="font-size:12px">falls back automatically if busy</span></div>'
-    + '<div id="ta-log" style="min-height:220px;max-height:520px;overflow:auto;border:1px solid var(--line,#e5e7eb);border-radius:10px;padding:10px;background:var(--bg2,#fafafa)"></div>'
+  const isAdv = ag.role === 'advertiser' || role === 'advertiser';
+  const bar = [['Queries', 'queries'], ['Agent paid (queries)', 'spend'], ['Impressions', 'imps'], ['Clicks', 'clicks'], ['Simulated sales', 'sales'], [isAdv ? 'Advertiser spend (views)' : 'Agent earned', 'money']];
+  m.insertAdjacentHTML('beforeend', TA_CSS + '<div class="ta-wrap">'
+    + '<div class="card ta-bar" id="ta-bar" aria-label="Live workflow counters">' + bar.map(([l, k]) => '<div class="k"><div class="l">' + l + '</div><div class="v" data-k="' + k + '">0</div></div>').join('') + '</div>'
+    + '<div class="card" id="ta-chat"><div class="row sp"><h2 style="margin:0">' + esc(ag.name) + '</h2><span class="muted mono" style="font-size:11px">' + esc(ag.x_agent_id) + '</span></div>'
+    + (ag.listing ? '<p class="sub">Testing promotion <b>' + esc(ag.listing.name) + '</b>. Ask something its customers would ask: the suggestions below are a good start. Ads and recommendations appear inside the chat; open the folded trace under a reply for the full reasoning.</p>' : '<p class="sub">Your free test agent. Its queries count as your agent\'s on your Publisher dashboard. Ads and recommendations appear inside the chat; open the folded trace under a reply for the full reasoning.</p>')
+    + '<div class="row" style="gap:8px;margin-bottom:8px;flex-wrap:wrap"><label class="muted" style="font-size:12px">Model</label><select id="ta-model" style="width:auto">' + cfg.models.map(x => '<option' + (x === cfg.default_model ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select><span class="muted" style="font-size:12px">falls back automatically if busy</span></div>'
+    + '<div id="ta-log" class="ta-log"><div class="muted" style="font-size:13px">Ask a question to see the full workflow: the agent pays per query, Botiny returns ads and recommendations, and you can click an ad or simulate a sale.</div></div>'
     + '<div class="chips mt" id="ta-sugg">' + (ag.suggestions || []).map(s => '<span class="chip" role="button" tabindex="0">' + esc(s) + '</span>').join('') + '</div>'
-    + '<form id="ta-form" class="row mt" style="gap:8px"><input id="ta-in" maxlength="600" placeholder="Ask the agent anything…" style="flex:1" autocomplete="off"><button class="btn" type="submit">Send</button></form></div>'
-    + '<div class="card" id="ta-trace"><h2 style="margin-top:0">Trace</h2><p class="muted">Send a message to see the query, the payment, which ads were selected and why, and who pays what for views, clicks and sales.</p></div></div>');
-  const log = m.querySelector('#ta-log'), form = m.querySelector('#ta-form'), input = m.querySelector('#ta-in'), traceEl = m.querySelector('#ta-trace');
-  const turns = []; let hist = [], poll = null;
-  const bubble = (who, html) => { log.insertAdjacentHTML('beforeend', '<div style="margin:8px 0;' + (who === 'you' ? 'text-align:right' : '') + '"><div style="display:inline-block;max-width:92%;text-align:left;padding:8px 12px;border-radius:12px;background:' + (who === 'you' ? 'var(--blue);color:#fff' : '#fff;border:1px solid var(--line,#e5e7eb)') + '">' + html + '</div></div>'); log.scrollTop = log.scrollHeight; };
-  const live = async (t) => {
-    const box = traceEl.querySelector('[data-live]'); if (!box || !t.trace.request_id) return;
-    const s = await api('/v1/test-agents/' + encodeURIComponent(id) + '/requests/' + encodeURIComponent(t.trace.request_id)); const T = s.totals;
-    box.innerHTML = '<div class="grid g4" style="gap:8px">' + [['Impressions', N(T.impressions) + ' (' + N(T.sponsored) + ' ad)'], ['Advertiser view charges', U(T.view_charges_atomic)], ['Clicks', N(T.clicks)], ['Your earnings', U(T.earned_atomic + T.sale_commission_atomic)]].map(([l, v]) => '<div><div class="muted" style="font-size:11px">' + l + '</div><b class="mono">' + v + '</b></div>').join('') + '</div>'
-      + '<div class="muted" style="font-size:12px;margin-top:6px">Query fee ' + U(s.fee_atomic) + ' · payment ' + esc(s.payment_status) + ' · ' + N(T.simulated_sales) + ' simulated sale(s) worth ' + U(T.sale_commission_atomic) + ' · click rewards ' + U(T.earned_atomic) + '. Updates every 5 s.</div>';
+    + '<form id="ta-form" class="row mt" style="gap:8px"><input id="ta-in" maxlength="600" placeholder="Ask the agent anything…" style="flex:1;min-width:0" autocomplete="off"><button class="btn" type="submit">Send</button></form></div></div>');
+  const log = m.querySelector('#ta-log'), form = m.querySelector('#ta-form'), input = m.querySelector('#ta-in');
+  const turns = [], status = new Map(); let hist = [], poll = null, ticks = 0;
+
+  const renderBar = () => {
+    let q = 0, spend = 0, imps = 0, sp = 0, clicks = 0, sales = 0, earned = 0, views = 0, saleC = 0;
+    for (const t of turns) { if (!t.trace?.request_id) continue; q++; spend += Number(t.trace.payment?.amount_atomic || 0); const s = status.get(t.trace.request_id); if (!s) continue; const T = s.totals;
+      imps += T.impressions; sp += T.sponsored; clicks += T.clicks; sales += T.simulated_sales; earned += T.earned_atomic + T.sale_commission_atomic; views += T.view_charges_atomic; saleC += T.sale_commission_atomic; }
+    const set = (k, v) => { const el = m.querySelector('#ta-bar [data-k="' + k + '"]'); if (el) el.textContent = v; };
+    set('queries', N(q)); set('spend', U(spend)); set('imps', N(imps) + ' (' + N(sp) + ' ads)'); set('clicks', N(clicks)); set('sales', N(sales) + (saleC ? ' · ' + U(saleC) : '')); set('money', U(isAdv ? views : earned));
   };
-  const showTrace = (t) => {
-    const x = t.trace, P = x.payment, S = x.selection, E = x.economics;
-    const res = x.results.map(r => '<div style="border:1px solid var(--line,#e5e7eb);border-radius:10px;padding:10px;margin:8px 0;' + (r.shown ? '' : 'opacity:.65') + '" data-res="' + esc(r.listing_id) + '">'
-      + '<div class="row sp"><div><b>#' + r.rank + ' ' + esc(r.name) + '</b> ' + (r.sponsored ? pill('Sponsored', 'blue') : pill('Organic', 'grey')) + ' ' + (r.shown ? pill('shown', 'green') : pill('filtered', 'yellow')) + '</div><span class="mono" style="font-size:12px">relevance ' + r.relevance_pct + '%</span></div>'
-      + '<div style="font-size:13px;margin:6px 0"><b>Why:</b> ' + esc(r.why) + '</div>'
-      + (r.sponsored ? '<div class="muted" style="font-size:12px">Advertiser ' + esc(r.advertiser || '') + ' · bid ' + N(r.bid_atomic) + ' · band ' + esc(r.relevance_band ?? '-') + '</div>' : '')
-      + '<table style="font-size:12px;margin-top:6px"><tr><th></th><th>View</th><th>Click</th><th>Sale <span class="muted">(simulated)</span></th></tr>'
-      + '<tr><td>Advertiser pays</td><td class="m">' + U(r.advertiser_pays.per_view_atomic) + (r.advertiser_pays.per_view_reward_atomic ? ' + ' + U(r.advertiser_pays.per_view_reward_atomic) + ' reward' : '') + '</td><td class="m">' + U(r.advertiser_pays.per_click_atomic) + '</td><td class="m">' + U(r.advertiser_pays.per_sale_atomic) + '</td></tr>'
-      + '<tr><td>Your agent earns</td><td class="m">' + U(r.publisher_earns.per_view_atomic) + '</td><td class="m">' + U(r.publisher_earns.per_click_atomic) + '</td><td class="m">' + U(r.publisher_earns.per_sale_atomic) + '</td></tr></table>'
-      + (r.shown && r.click_url ? '<div class="row mt" style="gap:8px"><a class="btn ghost sm" target="_blank" rel="noopener" href="' + esc(r.click_url) + '" data-click>Open ad link (real click)</a>' + (r.sponsored ? '<button class="btn sm" data-sale="' + esc(r.listing_id) + '">Simulate sale</button>' : '') + '</div>' : '') + '</div>').join('');
-    traceEl.innerHTML = '<h2 style="margin-top:0">Trace</h2>'
-      + '<table style="font-size:13px"><tr><td>Query sent to Botiny</td><td class="mono">' + esc(x.query) + '</td></tr><tr><td>Query class</td><td>' + esc(x.query_class_label) + '</td></tr>'
-      + '<tr><td>Model</td><td class="mono">' + esc(t.model.used || '—') + (t.model.fell_back ? ' (fallback from ' + esc(t.model.requested) + ')' : '') + (t.model.error ? ' · ' + esc(t.model.error) : '') + '</td></tr>'
-      + '<tr><td>Agent paid</td><td class="mono">' + (P.paid ? U(P.amount_atomic) + ' · ' + esc(P.network) + (P.tx_url ? ' · <a target="_blank" rel="noopener" href="' + esc(P.tx_url) + '">tx ' + esc(P.tx.slice(0, 10)) + '…</a>' : '') : 'nothing' + (x.skipped ? ' (' + esc(x.skipped) + ')' : x.limited ? ' (' + esc(x.limited) + ')' : x.error ? ' (' + esc(x.error) + ')' : '')) + '</td></tr>'
+  const refresh = async () => {
+    await Promise.all(turns.filter(t => t.trace?.request_id).map(async t => { try { status.set(t.trace.request_id, await api('/v1/test-agents/' + encodeURIComponent(id) + '/requests/' + encodeURIComponent(t.trace.request_id))); } catch { } }));
+    renderBar();
+    for (const el of log.querySelectorAll('[data-live]')) { const s = status.get(el.dataset.live); if (!s) continue; const T = s.totals;
+      el.innerHTML = 'Live for this query: ' + N(T.impressions) + ' impressions (' + N(T.sponsored) + ' ad) · ' + N(T.clicks) + ' clicks · ' + N(T.simulated_sales) + ' simulated sales · advertiser view charges ' + U(T.view_charges_atomic) + ' · agent earned ' + U(T.earned_atomic + T.sale_commission_atomic) + ' · payment ' + esc(s.payment_status) + '. Updates every 5 s.'; }
+  };
+  const startPoll = () => { clearInterval(poll); ticks = 0; refresh().catch(() => { }); poll = setInterval(() => { if (++ticks > 60 || !document.body.contains(log)) return clearInterval(poll); if (!document.hidden) refresh().catch(() => { }); }, 5000); };
+
+  const card = (r, t) => {
+    const ap = r.advertiser_pays || {}, pe = r.publisher_earns || {};
+    const pays = r.sponsored
+      ? '<div class="ta-pay"><span>Advertiser pays per view: <b>' + U(ap.per_view_atomic) + '</b></span><span>Per click: <b>' + U(ap.per_click_atomic) + '</b> to the agent</span><span>Per sale (simulated): <b>' + U(ap.per_sale_atomic) + '</b> to the agent</span>' + (pe.per_view_atomic ? '<span>View reward to agent: <b>' + U(pe.per_view_atomic) + '</b></span>' : '') + '</div>'
+      : '<div class="ta-pay"><span>Organic result: not paid for</span></div>';
+    return '<div class="ta-card' + (r.sponsored ? ' ad' : '') + '" data-card="' + esc(r.listing_id) + '">'
+      + '<div class="row sp" style="gap:8px;flex-wrap:wrap"><div><b>' + esc(r.name) + '</b> ' + (r.sponsored ? pill('Sponsored · Ad', 'yellow') : pill('Organic', 'grey')) + (isAdv && ag.listing && ag.listing.listing_id === r.listing_id ? ' ' + pill('Your promotion', 'blue') : '') + '</div><span class="muted mono" style="font-size:11px">relevance ' + r.relevance_pct + '%</span></div>'
+      + (r.description ? '<div class="d">' + esc(String(r.description).slice(0, 260)) + '</div>' : '')
+      + pays
+      + '<div class="row" style="gap:8px;flex-wrap:wrap">' + (r.click_url ? '<a class="btn ghost sm" target="_blank" rel="noopener noreferrer" href="' + esc(r.click_url) + '" data-click>Open ' + (r.sponsored ? 'ad' : 'link') + ' (tracked click) ↗</a>' : '')
+      + (r.sponsored ? '<button class="btn sm" data-sale="' + esc(r.listing_id) + '" data-rid="' + esc(t.trace.request_id || '') + '">Simulate sale</button>' : '') + '</div></div>';
+  };
+  const cardsHtml = (t) => {
+    const x = t.trace || {}, all = x.results || [];
+    const shown = all.filter(r => r.shown).sort((a, b) => (b.sponsored ? 1 : 0) - (a.sponsored ? 1 : 0) || a.rank - b.rank);
+    const ads = shown.filter(r => r.sponsored).length;
+    let note = '';
+    if (!x.request_id) note = '<div class="ta-note">Botiny was not queried for this message' + (x.skipped ? ' (' + esc(x.skipped) + ')' : x.limited ? ' (' + esc(x.limited) + ')' : x.error ? ' (' + esc(x.error) + ')' : '') + ', so no ads were retrieved.</div>';
+    else if (!ads) {
+      const best = all.filter(r => r.sponsored).sort((a, b) => b.score_ppm - a.score_ppm)[0];
+      const sugg = isAdv && ag.listing ? (ag.suggestions || [])[0] : null;
+      note = '<div class="ta-note">No sponsored ad was shown for this question' + (best ? ': the best sponsored candidate, ' + esc(best.name) + ', ' + esc(String(best.why || '').replace(/^Not shown: /, '').replace(/\.$/, '')) : ': no funded promotion was a candidate') + '.'
+        + (sugg ? ' Try: <span class="chip" role="button" tabindex="0" data-sugg style="display:inline-block;padding:2px 8px;font-size:12px">' + esc(sugg) + '</span>' : '') + '</div>';
+    }
+    return '<div class="ta-cards" data-cards>' + (ads ? '<div class="muted" style="font-size:11px">Retrieved from Botiny · ' + ads + ' sponsored ad' + (ads > 1 ? 's' : '') + ' · ' + (shown.length - ads) + ' organic</div>' : '') + shown.filter(r => r.sponsored).map(r => card(r, t)).join('') + note + shown.filter(r => !r.sponsored).map(r => card(r, t)).join('') + '</div>';
+  };
+  const traceSummary = (t) => {
+    const x = t.trace || {}, shown = (x.results || []).filter(r => r.shown), ad = shown.find(r => r.sponsored);
+    return 'Trace (folded): ' + (ad ? '1 sponsored ad (' + esc(ad.name) + ')' : 'no sponsored ad') + ' · ' + shown.filter(r => !r.sponsored).length + ' organic · Paid ' + (x.payment?.paid ? U(x.payment.amount_atomic) : '0')
+      + (ad ? ' · View ' + U(ad.advertiser_pays.per_view_atomic) + ' · Click ' + U(ad.advertiser_pays.per_click_atomic) + ' · Sale ' + U(ad.advertiser_pays.per_sale_atomic) : '')
+      + ' — <span class="lbl-show">Show trace</span><span class="lbl-hide">Hide trace</span>';
+  };
+  const traceHtml = (t) => {
+    const x = t.trace || {}, P = x.payment || {}, S = x.selection || {}, E = x.economics || {};
+    const res = (x.results || []).map(r => '<div style="border:1px solid var(--line,#e5e7eb);border-radius:10px;padding:8px 10px;margin:6px 0;' + (r.shown ? '' : 'opacity:.7') + '">'
+      + '<div class="row sp" style="gap:8px;flex-wrap:wrap"><div><b>#' + r.rank + ' ' + esc(r.name) + '</b> ' + (r.sponsored ? pill('Sponsored', 'yellow') : pill('Organic', 'grey')) + ' ' + (r.shown ? pill('shown in chat', 'green') : pill('not shown', 'grey')) + '</div><span class="mono" style="font-size:12px">relevance ' + r.relevance_pct + '%</span></div>'
+      + '<div style="font-size:12px;margin:4px 0"><b>Why:</b> ' + esc(r.why) + '</div>'
+      + (r.sponsored ? '<div class="muted" style="font-size:12px">Advertiser ' + esc(r.advertiser || '') + ' · bid ' + N(r.bid_atomic) + ' · band ' + esc(r.relevance_band ?? '-') + ' · advertiser pays view ' + U(r.advertiser_pays.per_view_atomic) + ', click ' + U(r.advertiser_pays.per_click_atomic) + ', sale ' + U(r.advertiser_pays.per_sale_atomic) + ' (simulated) · agent earns view ' + U(r.publisher_earns.per_view_atomic) + ', click ' + U(r.publisher_earns.per_click_atomic) + ', sale ' + U(r.publisher_earns.per_sale_atomic) + '</div>' : '') + '</div>').join('');
+    return '<details class="ta-trace"><summary>' + traceSummary(t) + '</summary><div class="body">'
+      + '<table style="font-size:12px"><tr><td>Query sent to Botiny</td><td class="mono">' + esc(x.query || '—') + '</td></tr><tr><td>Query class</td><td>' + esc(x.query_class_label || '—') + '</td></tr>'
+      + '<tr><td>Model</td><td class="mono">' + esc(t.model?.used || '—') + (t.model?.fell_back ? ' (fallback from ' + esc(t.model.requested) + ')' : '') + (t.model?.error ? ' · ' + esc(t.model.error) : '') + '</td></tr>'
+      + '<tr><td>Agent paid</td><td class="mono">' + (P.paid ? U(P.amount_atomic) + ' · ' + esc(P.network) + (P.tx ? ' · tx ' + (P.tx_url ? '<a target="_blank" rel="noopener" href="' + esc(P.tx_url) + '">' + esc(P.tx) + '</a>' : esc(P.tx)) : '') : 'nothing' + (x.skipped ? ' (' + esc(x.skipped) + ')' : x.limited ? ' (' + esc(x.limited) + ')' : x.error ? ' (' + esc(x.error) + ')' : '')) + '</td></tr>'
       + (x.request_id ? '<tr><td>Request</td><td class="mono" style="font-size:11px">' + esc(x.request_id) + '</td></tr>' : '') + '</table>'
-      + (x.request_id ? '<h3 class="mt">Live counters</h3><div data-live class="note">' + loading('Loading…') + '</div>' : '')
-      + '<h3 class="mt">Ads selected and why</h3><p class="muted" style="font-size:12px">' + N(S.candidates_returned) + ' candidates returned by the ranker (' + esc(S.ranker || '') + '), ' + N(S.shown) + ' shown, ' + N(S.filtered) + ' filtered; ' + N(S.funded_promotions_in_market) + ' funded promotions in the market. ' + esc(S.rule) + '</p>'
+      + (x.request_id ? '<div data-live="' + esc(x.request_id) + '" class="note" style="font-size:12px;margin-top:6px">Loading live counters…</div>' : '')
+      + (S.candidates_returned != null ? '<h3 class="mt" style="font-size:13px">Ads selected and why</h3><p class="muted" style="font-size:12px">' + N(S.candidates_returned) + ' candidates returned by the ranker (' + esc(S.ranker || '') + '), ' + N(S.shown) + ' shown, ' + N(S.filtered) + ' not shown; ' + N(S.funded_promotions_in_market) + ' funded promotions in the market. ' + esc(S.rule) + '</p>' : '')
       + (res || '<p class="muted">No results for this message.</p>')
-      + '<h3 class="mt">Who pays what</h3><table style="font-size:13px"><tr><td>Your agent paid for this query</td><td class="m">' + U(E.query_fee_atomic) + '</td></tr><tr><td>Advertisers charged for the views shown</td><td class="m">' + U(E.advertiser_view_charge_atomic) + '</td></tr>'
-      + '<tr><td>You could earn: views · click on the ad · sale</td><td class="m">' + U(E.your_potential_earn_atomic.views) + ' · ' + U(E.your_potential_earn_atomic.click_on_ad) + ' · ' + U(E.your_potential_earn_atomic.sale_on_ad) + '</td></tr></table><p class="muted" style="font-size:12px">' + esc(E.share) + '</p>';
-    traceEl.querySelectorAll('[data-click]').forEach(a => a.addEventListener('click', () => setTimeout(() => live(t).catch(() => { }), 2500)));
-    traceEl.querySelectorAll('[data-sale]').forEach(b => b.onclick = async () => { b.disabled = true; try { const r = await api('/v1/test-agents/' + encodeURIComponent(id) + '/sale', { method: 'POST', body: { request_id: x.request_id, listing_id: b.dataset.sale } }); b.textContent = r.already_recorded ? 'Sale already recorded' : 'Sale recorded (simulated)'; await live(t); } catch (e) { b.disabled = false; b.insertAdjacentHTML('afterend', errorBox(e, false)); } });
-    clearInterval(poll); if (x.request_id) { live(t).catch(() => { }); let n = 0; poll = setInterval(() => { if (++n > 36) return clearInterval(poll); if (!document.hidden) live(t).catch(() => { }); }, 5000); }
+      + (E.query_fee_atomic != null ? '<h3 class="mt" style="font-size:13px">Who pays what</h3><table style="font-size:12px"><tr><td>Agent paid for this query</td><td class="m">' + U(E.query_fee_atomic) + '</td></tr><tr><td>Advertisers charged for the views shown</td><td class="m">' + U(E.advertiser_view_charge_atomic) + '</td></tr>'
+        + '<tr><td>Agent could earn: views · click on the ad · sale</td><td class="m">' + U(E.your_potential_earn_atomic.views) + ' · ' + U(E.your_potential_earn_atomic.click_on_ad) + ' · ' + U(E.your_potential_earn_atomic.sale_on_ad) + '</td></tr></table><p class="muted" style="font-size:12px">' + esc(E.share) + '</p>' : '')
+      + '</div></details>';
+  };
+  const bubble = (who, html) => { if (log.querySelector('.muted') && !turns.length && !log.querySelector('.ta-turn')) log.innerHTML = ''; log.insertAdjacentHTML('beforeend', '<div class="ta-turn ' + who + '"><div class="ta-bubble">' + html + '</div></div>'); log.scrollTop = log.scrollHeight; return log.lastElementChild; };
+  const wire = (el, t) => {
+    el.querySelectorAll('[data-click]').forEach(a => a.addEventListener('click', () => { ticks = 0; setTimeout(() => refresh().catch(() => { }), 2500); setTimeout(() => refresh().catch(() => { }), 6000); }));
+    el.querySelectorAll('[data-sale]').forEach(b => b.onclick = async () => { b.disabled = true; try { const r = await api('/v1/test-agents/' + encodeURIComponent(id) + '/sale', { method: 'POST', body: { request_id: b.dataset.rid, listing_id: b.dataset.sale } }); b.textContent = r.already_recorded ? 'Sale already recorded' : 'Sale recorded (simulated, ' + U(r.commission_atomic) + ')'; await refresh(); } catch (e) { b.disabled = false; b.insertAdjacentHTML('afterend', errorBox(e, false)); } });
+    el.querySelectorAll('[data-sugg]').forEach(c => c.onclick = () => send(c.textContent));
   };
   const send = async (text) => {
     if (!text.trim()) return; input.value = ''; form.querySelector('button').disabled = true;
-    bubble('you', esc(text)); const wait = document.createElement('div'); wait.innerHTML = '<div class="muted" style="font-size:12px;margin:6px 0">Agent is querying Botiny (paying test USDC) and asking Gemini…</div>'; log.appendChild(wait);
+    bubble('you', esc(text)); const wait = document.createElement('div'); wait.className = 'ta-turn agent'; wait.innerHTML = '<div class="muted" style="font-size:12px;margin:6px 0">Agent is querying Botiny (paying test USDC) and asking Gemini…</div>'; log.appendChild(wait);
     try {
       const t = await api('/v1/test-agents/' + encodeURIComponent(id) + '/chat', { method: 'POST', body: { message: text, history: hist, model: m.querySelector('#ta-model').value } });
-      wait.remove(); turns.push(t); const k = turns.length - 1;
-      bubble('agent', md(esc, t.reply) + '<div class="muted" style="font-size:11px;margin-top:6px">' + (t.trace.payment.paid ? 'paid ' + U(t.trace.payment.amount_atomic) + ' · ' : '') + esc(t.model.used || 'no model') + ' · <a href="#" data-turn="' + k + '" style="color:var(--blue)">view trace</a></div>');
-      log.querySelector('[data-turn="' + k + '"]').onclick = ev => { ev.preventDefault(); showTrace(turns[k]); };
+      wait.remove(); turns.push(t);
+      const el = bubble('agent', md(esc, t.reply) + cardsHtml(t) + traceHtml(t) + '<div class="ta-meta">' + (t.trace?.payment?.paid ? 'Agent paid ' + U(t.trace.payment.amount_atomic) + ' for this query · ' : '') + esc(t.model?.used || 'no model') + '</div>');
+      wire(el, t);
       hist.push({ role: 'user', text }, { role: 'model', text: t.reply }); hist = hist.slice(-8);
-      showTrace(t);
+      el.scrollIntoView({ block: 'nearest' }); log.scrollTop = el.offsetTop - log.offsetTop - 8;
+      renderBar(); startPoll();
     } catch (e) { wait.innerHTML = errorBox(e, false); }
     form.querySelector('button').disabled = false; input.focus();
   };
   form.onsubmit = ev => { ev.preventDefault(); send(input.value); };
   m.querySelectorAll('#ta-sugg .chip').forEach(c => c.onclick = () => send(c.textContent));
+  renderBar();
 }
