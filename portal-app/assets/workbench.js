@@ -104,6 +104,12 @@ export function mountAudienceEstimate(host, ctx, campaigns, cats) {
   run();
 }
 
+// Relevance tiers for the test agent cards: high >= 35%, medium 25% (sponsored floor) to 34.9%, low < 25%.
+const relTier = pct => { const p = Number(pct) || 0; return p >= 35 ? 'high' : p >= 25 ? 'med' : 'low'; };
+const REL_NAME = { high: 'High', med: 'Medium', low: 'Low' };
+const relBadge = pct => { const t = relTier(pct); return '<span class="ta-rel rel-' + t + '">' + pct + '% · ' + REL_NAME[t] + ' relevance</span>'; };
+const REL_LEGEND = '<div class="ta-legend" data-legend><span>Relevance:</span><span><i style="background:#16a34a"></i>Green = high (≥ 35%)</span><span><i style="background:#f59e0b"></i>Orange = medium (25–34.9%)</span><span><i style="background:#f43f5e"></i>Red/pink = low (&lt; 25%, under the sponsored floor)</span></div>';
+
 // ---------------- test agent console ----------------
 // Full-width chat first. Retrieved ads/recommendations are rendered inside each agent turn; the trace is folded under the turn.
 const TA_CSS = '<style id="ta-css">'
@@ -114,7 +120,7 @@ const TA_CSS = '<style id="ta-css">'
   + '.ta-turn{display:flex;margin:10px 0}.ta-turn.you{justify-content:flex-end}.ta-turn.agent{justify-content:flex-start}'
   + '.ta-bubble{max-width:92%;padding:10px 14px;border-radius:14px;overflow-wrap:anywhere;word-break:break-word}.ta-turn.agent .ta-bubble{width:92%;background:#fff;border:1px solid var(--line,#e5e7eb)}.ta-turn.you .ta-bubble{background:var(--blue);color:#fff}'
   + '.ta-cards{display:grid;gap:8px;margin-top:10px}.ta-card{border:1px solid var(--line,#e5e7eb);border-radius:12px;padding:10px 12px;background:#fff;overflow-wrap:anywhere}'
-  + '.ta-card.ad{border:1px solid #f0b429;border-left:4px solid #f0b429;background:#fffaf0}.ta-card .d{font-size:13px;color:#374151;margin:4px 0}'
+  + '.ta-card.ad{border:2px solid #f0b429;border-left:6px solid #f0b429;background:#fffaf0}.ta-card.rel-high{border-color:#16a34a;border-width:2px;border-left:6px solid #16a34a;background:#f0fdf4}.ta-card.rel-med{border-color:#f59e0b;border-width:2px;border-left:6px solid #f59e0b;background:#fffbeb}.ta-card.rel-low{border-color:#f43f5e;border-width:2px;border-left:6px solid #f43f5e;background:#fff1f2}.ta-tr{border-left:5px solid var(--line,#e5e7eb)!important}.ta-tr.rel-high{border-left-color:#16a34a!important}.ta-tr.rel-med{border-left-color:#f59e0b!important}.ta-tr.rel-low{border-left-color:#f43f5e!important}.ta-rel{display:inline-block;font:600 11px/1.4 ui-monospace,monospace;border-radius:99px;padding:1px 8px;white-space:nowrap}.ta-rel.rel-high{color:#15803d;background:#dcfce7}.ta-rel.rel-med{color:#b45309;background:#fef3c7}.ta-rel.rel-low{color:#be123c;background:#ffe4e6}.ta-legend{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:11px;color:var(--mute,#6b7280)}.ta-legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px;vertical-align:-2px}.ta-card .d{font-size:13px;color:#374151;margin:4px 0}'
   + '.ta-pay{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.ta-pay span{font-size:11px;border-radius:99px;padding:2px 8px;background:var(--soft,#f1f3f7)}'
   + '.ta-note{font-size:12px;color:var(--mute,#6b7280);border:1px dashed var(--line,#e5e7eb);border-radius:10px;padding:8px 10px;background:#fff}'
   + '.ta-trace{margin-top:10px;border-top:1px solid var(--line,#e5e7eb);padding-top:8px}.ta-trace>summary{cursor:pointer;font-size:12px;color:var(--blue);list-style:none;overflow-wrap:anywhere}.ta-trace>summary::-webkit-details-marker{display:none}'
@@ -177,8 +183,8 @@ export async function renderTestAgentPage(m, ctx) {
     const pays = r.sponsored
       ? '<div class="ta-pay"><span>Advertiser pays per view: <b>' + U(ap.per_view_atomic) + '</b></span><span>Per click: <b>' + U(ap.per_click_atomic) + '</b> to the agent</span><span>Per sale (simulated): <b>' + U(ap.per_sale_atomic) + '</b> to the agent</span>' + (pe.per_view_atomic ? '<span>View reward to agent: <b>' + U(pe.per_view_atomic) + '</b></span>' : '') + '</div>'
       : '<div class="ta-pay"><span>Organic result: not paid for</span></div>';
-    return '<div class="ta-card' + (r.sponsored ? ' ad' : '') + '" data-card="' + esc(r.listing_id) + '">'
-      + '<div class="row sp" style="gap:8px;flex-wrap:wrap"><div><b>' + esc(r.name) + '</b> ' + (r.sponsored ? pill('Sponsored · Ad', 'yellow') : pill('Organic', 'grey')) + (isAdv && ag.listing && ag.listing.listing_id === r.listing_id ? ' ' + pill('Your promotion', 'blue') : '') + '</div><span class="muted mono" style="font-size:11px">relevance ' + r.relevance_pct + '%</span></div>'
+    return '<div class="ta-card' + (r.sponsored ? ' ad' : '') + ' rel-' + relTier(r.relevance_pct) + '" data-card="' + esc(r.listing_id) + '">'
+      + '<div class="row sp" style="gap:8px;flex-wrap:wrap"><div><b>' + esc(r.name) + '</b> ' + (r.sponsored ? pill('Sponsored · Ad', 'yellow') : pill('Organic', 'grey')) + (isAdv && ag.listing && ag.listing.listing_id === r.listing_id ? ' ' + pill('Your promotion', 'blue') : '') + '</div>' + relBadge(r.relevance_pct) + '</div>'
       + (r.description ? '<div class="d">' + esc(String(r.description).slice(0, 260)) + '</div>' : '')
       + pays
       + '<div class="row" style="gap:8px;flex-wrap:wrap">' + (r.click_url ? '<a class="btn ghost sm" target="_blank" rel="noopener noreferrer" href="' + esc(r.click_url) + '" data-click>Open ' + (r.sponsored ? 'ad' : 'link') + ' (tracked click) ↗</a>' : '')
@@ -196,7 +202,7 @@ export async function renderTestAgentPage(m, ctx) {
       note = '<div class="ta-note">No sponsored ad was shown for this question' + (best ? ': the best sponsored candidate, ' + esc(best.name) + ', ' + esc(String(best.why || '').replace(/^Not shown: /, '').replace(/\.$/, '')) : ': no funded promotion was a candidate') + '.'
         + (sugg ? ' Try: <span class="chip" role="button" tabindex="0" data-sugg style="display:inline-block;padding:2px 8px;font-size:12px">' + esc(sugg) + '</span>' : '') + '</div>';
     }
-    return '<div class="ta-cards" data-cards>' + (ads ? '<div class="muted" style="font-size:11px">Retrieved from Botiny · ' + ads + ' sponsored ad' + (ads > 1 ? 's' : '') + ' · ' + (shown.length - ads) + ' organic</div>' : '') + shown.filter(r => r.sponsored).map(r => card(r, t)).join('') + note + shown.filter(r => !r.sponsored).map(r => card(r, t)).join('') + '</div>';
+    return '<div class="ta-cards" data-cards>' + (ads ? '<div class="muted" style="font-size:11px">Retrieved from Botiny · ' + ads + ' sponsored ad' + (ads > 1 ? 's' : '') + ' · ' + (shown.length - ads) + ' organic</div>' : '') + (shown.length ? REL_LEGEND : '') + shown.filter(r => r.sponsored).map(r => card(r, t)).join('') + note + shown.filter(r => !r.sponsored).map(r => card(r, t)).join('') + '</div>';
   };
   const traceSummary = (t) => {
     const x = t.trace || {}, shown = (x.results || []).filter(r => r.shown), ad = shown.find(r => r.sponsored);
@@ -206,8 +212,8 @@ export async function renderTestAgentPage(m, ctx) {
   };
   const traceHtml = (t) => {
     const x = t.trace || {}, P = x.payment || {}, S = x.selection || {}, E = x.economics || {};
-    const res = (x.results || []).map(r => '<div style="border:1px solid var(--line,#e5e7eb);border-radius:10px;padding:8px 10px;margin:6px 0;' + (r.shown ? '' : 'opacity:.7') + '">'
-      + '<div class="row sp" style="gap:8px;flex-wrap:wrap"><div><b>#' + r.rank + ' ' + esc(r.name) + '</b> ' + (r.sponsored ? pill('Sponsored', 'yellow') : pill('Organic', 'grey')) + ' ' + (r.shown ? pill('shown in chat', 'green') : pill('not shown', 'grey')) + '</div><span class="mono" style="font-size:12px">relevance ' + r.relevance_pct + '%</span></div>'
+    const res = (x.results || []).map(r => '<div class="ta-tr rel-' + relTier(r.relevance_pct) + '" style="border:1px solid var(--line,#e5e7eb);border-radius:10px;padding:8px 10px;margin:6px 0;' + (r.shown ? '' : 'opacity:.7') + '">'
+      + '<div class="row sp" style="gap:8px;flex-wrap:wrap"><div><b>#' + r.rank + ' ' + esc(r.name) + '</b> ' + (r.sponsored ? pill('Sponsored', 'yellow') : pill('Organic', 'grey')) + ' ' + (r.shown ? pill('shown in chat', 'green') : pill('not shown', 'grey')) + '</div>' + relBadge(r.relevance_pct) + '</div>'
       + '<div style="font-size:12px;margin:4px 0"><b>Why:</b> ' + esc(r.why) + '</div>'
       + (r.sponsored ? '<div class="muted" style="font-size:12px">Advertiser ' + esc(r.advertiser || '') + ' · bid ' + N(r.bid_atomic) + ' · band ' + esc(r.relevance_band ?? '-') + ' · advertiser pays view ' + U(r.advertiser_pays.per_view_atomic) + ', click ' + U(r.advertiser_pays.per_click_atomic) + ', sale ' + U(r.advertiser_pays.per_sale_atomic) + ' (simulated) · agent earns view ' + U(r.publisher_earns.per_view_atomic) + ', click ' + U(r.publisher_earns.per_click_atomic) + ', sale ' + U(r.publisher_earns.per_sale_atomic) + '</div>' : '') + '</div>').join('');
     return '<details class="ta-trace"><summary>' + traceSummary(t) + '</summary><div class="body">'
